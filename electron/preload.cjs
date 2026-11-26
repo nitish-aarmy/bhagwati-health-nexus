@@ -1,3 +1,5 @@
 const { contextBridge } = require('electron')
 
-contextBridge.exposeInMainWorld('electron', {})
+contextBridge.exposeInMainWorld('electron', {
+	isDesktop: true,
+})

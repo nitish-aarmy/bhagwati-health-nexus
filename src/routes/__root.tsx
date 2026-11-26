@@ -7,7 +7,7 @@ import {
   HeadContent,
   Scripts,
 } from "@tanstack/react-router";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -122,13 +122,7 @@ function RootShell({ children }: { children: ReactNode }) {
   );
 }
 
-export function RootContent({
-  queryClient,
-  outletContent,
-}: {
-  queryClient: QueryClient;
-  outletContent?: ReactNode;
-}) {
+export function RootContent({ queryClient, outletContent }: { queryClient: QueryClient; outletContent?: ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
       {outletContent ?? <Outlet />}

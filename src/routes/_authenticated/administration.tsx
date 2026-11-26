@@ -26,7 +26,6 @@ import {
 import { APP_ROLES, ROLE_LABELS, type AppRole } from "@/lib/roles";
 import { auditLogsQuery, staffQuery } from "@/lib/queries";
 import { guardModuleAccess } from "@/lib/route-guards";
-import { formatDateTimeDMY } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/administration")({
   beforeLoad: guardModuleAccess("administration"),
@@ -288,7 +287,7 @@ function AdministrationPage() {
             <tbody>
               {(audits.data ?? []).slice(0, 40).map((a) => (
                 <tr key={a.id} className="border-t border-border/60">
-                  <td className="px-4 py-3 text-muted-foreground">{formatDateTimeDMY(a.created_at)}</td>
+                  <td className="px-4 py-3 text-muted-foreground">{new Date(a.created_at).toLocaleString()}</td>
                   <td className="px-4 py-3">{a.actor_name || "Unknown"}</td>
                   <td className="px-4 py-3 font-medium">{a.action}</td>
                   <td className="px-4 py-3">{a.entity}</td>

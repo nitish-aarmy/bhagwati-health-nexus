@@ -53,7 +53,7 @@ export type DoctorProfile = {
   id: string;
   name: string;
   degree: string;
-  speciality: string;
+  speciality?: string;
   details: string;
 };
 

@@ -12,7 +12,8 @@ export const patientsQuery = (search: string) =>
         .limit(100);
       const term = search.trim();
       if (term) {
-        query = query.or(`full_name.ilike.%${term}%,phone.ilike.%${term}%,uhid.ilike.%${term}%`);
+        // Local supabase client extracts the term from %...% pattern and searches all string fields
+        query = query.or(`%${term}%`);
       }
       const { data, error } = await query;
       if (error) throw error;

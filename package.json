@@ -7,14 +7,15 @@
   "description": "Bhagwati Health Nexus desktop application",
   "author": "Bhagwati Health",
   "scripts": {
-    "dev": "vite dev",
-    "build": "vite build",
+    "dev": "vite dev --host 127.0.0.1 --port 4173",
+    "build": "vite build && node scripts/prepare-electron-output.mjs",
     "prepare:electron-output": "node scripts/prepare-electron-output.mjs",
-    "electron:build": "vite build && npm run prepare:electron-output && electron-builder --win portable --publish never",
-    "electron:installer": "vite build && npm run prepare:electron-output && electron-builder --win nsis --publish never",
-    "electron:dev": "vite dev",
+    "electron:build": "npm run build && electron-builder --win portable --publish never",
+    "electron:installer": "npm run build && electron-builder --win nsis --publish never",
+    "electron:dev": "vite dev --host 127.0.0.1 --port 4173",
     "build:dev": "vite build --mode development",
-    "preview": "vite preview",
+    "preview": "node scripts/serve-built.mjs",
+    "serve:built": "node scripts/serve-built.mjs",
     "lint": "eslint .",
     "format": "prettier --write ."
   },
@@ -106,36 +107,47 @@
   "build": {
     "appId": "com.bhagwati.health",
     "productName": "Bhagwati Health Nexus",
+    "asar": true,
+    "asarUnpack": [
+      "dist-electron/**/*",
+      "public/**/*",
+      "src/**/*",
+      "index.html"
+    ],
     "files": [
       "dist-electron/**/*",
       "electron/**/*",
       "package.json",
-      "index.html",
-      "src/**/*",
       "public/**/*",
-      "vite.config.ts",
-      "tsconfig*.json",
-      "tailwind.config.ts",
-      "postcss.config.js",
-      "components.json",
-      "bunfig.toml"
-    ],
-    "asarUnpack": [
-      "dist-electron/**/*",
-      "index.html",
       "src/**/*",
-      "public/**/*",
-      "vite.config.ts",
-      "tsconfig*.json",
-      "tailwind.config.ts",
-      "postcss.config.js",
-      "components.json",
-      "bunfig.toml"
+      "!**/*.map",
+      "!**/*.test.*",
+      "!**/test/**",
+      "!vite.config.ts",
+      "!tsconfig*.json",
+      "!tailwind.config.ts",
+      "!postcss.config.js",
+      "!components.json",
+      "!bunfig.toml"
     ],
     "directories": {
       "output": "release",
       "buildResources": "build-resources"
     },
+    "extraResources": [
+      {
+        "from": "dist-electron",
+        "to": "app/dist-electron"
+      },
+      {
+        "from": "public",
+        "to": "app/public"
+      },
+      {
+        "from": "src",
+        "to": "app/src"
+      }
+    ],
     "win": {
       "signAndEditExecutable": false
     },

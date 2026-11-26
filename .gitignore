@@ -33,5 +33,7 @@ dist-ssr
 *.sw?
 
 release/
+release-final-installer/
+release-packaged/
 final-delivery-*/
 

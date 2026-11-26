@@ -1,21 +1,27 @@
-const { app, BrowserWindow } = require('electron')
-const http = require('http')
 const fs = require('fs/promises')
+const http = require('http')
 const path = require('path')
 const { spawn } = require('child_process')
 const { pathToFileURL } = require('url')
-const { resolveAppOutputRoot } = require('./runtime-paths.cjs')
+const { app, BrowserWindow } = require('electron')
+const { resolveAppOutputRoot, resolveAppRuntimeRoot, getAvailablePort, hasBuiltRuntimeOutput } = require('./runtime-paths.cjs')
+const {
+  isFilesystemAssetRequest,
+  shouldServeSpaIndex,
+  normalizeBuiltHtmlTemplate,
+  readPackagedHtmlShell,
+} = require('./route-fallback.cjs')
 
 let viteProcess = null
 let localServer = null
 
 function resolveProjectSourceRoot() {
-  const projectRoot = resolveAppOutputRoot({
+  const projectRoot = resolveAppRuntimeRoot({
     appIsPackaged: app.isPackaged,
     projectRoot: path.join(__dirname, '..'),
     resourcesPath: process.resourcesPath,
+    fsImpl: require('fs'),
   })
-
   return path.join(projectRoot, 'src')
 }
 
@@ -27,23 +33,31 @@ function stopViteServer() {
 }
 
 async function startViteDevServer() {
-  const projectRoot = resolveAppOutputRoot()
-  const port = 4173
+  const projectRoot = resolveAppRuntimeRoot({
+    appIsPackaged: app.isPackaged,
+    projectRoot: path.join(__dirname, '..'),
+    resourcesPath: process.resourcesPath,
+    fsImpl: require('fs'),
+  })
+  const port = await getAvailablePort(4173)
+  const localVitePath = path.join(projectRoot, 'node_modules', '.bin', process.platform === 'win32' ? 'vite.cmd' : 'vite')
+  const useLocalBinary = require('fs').existsSync(localVitePath)
 
   return new Promise((resolve, reject) => {
-    const child = spawn(
-      process.platform === 'win32' ? 'npx.cmd' : 'npx',
-      ['vite', 'dev', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
-      {
-        cwd: projectRoot,
-        env: {
-          ...process.env,
-          BROWSER: 'none',
-          FORCE_COLOR: '0',
-        },
-        stdio: ['ignore', 'pipe', 'pipe'],
+    const spawnTarget = useLocalBinary ? localVitePath : process.platform === 'win32' ? 'npx.cmd' : 'npx'
+    const spawnArgs = useLocalBinary
+      ? ['--host', '127.0.0.1', '--port', String(port)]
+      : ['vite', 'dev', '--host', '127.0.0.1', '--port', String(port)]
+
+    const child = spawn(spawnTarget, spawnArgs, {
+      cwd: projectRoot,
+      env: {
+        ...process.env,
+        BROWSER: 'none',
+        FORCE_COLOR: '0',
       },
-    )
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
 
     viteProcess = child
     let settled = false
@@ -85,7 +99,12 @@ async function startLocalServer() {
     projectRoot: path.join(__dirname, '..'),
     resourcesPath: process.resourcesPath,
   })
-  const appRoot = require('fs').existsSync(path.join(outputRoot, 'src')) ? outputRoot : path.dirname(outputRoot)
+  const appRuntimeRoot = resolveAppRuntimeRoot({
+    appIsPackaged: app.isPackaged,
+    projectRoot: path.join(__dirname, '..'),
+    resourcesPath: process.resourcesPath,
+    fsImpl: require('fs'),
+  })
   const serverModuleCandidates = [
     path.join(outputRoot, 'server', 'index.mjs'),
     path.join(outputRoot, 'dist-electron', 'server', 'index.mjs'),
@@ -100,20 +119,36 @@ async function startLocalServer() {
   }
   const serverModule = await import(pathToFileURL(serverModulePath).href)
   const fetchHandler = serverModule.default.fetch.bind(serverModule.default)
-  const publicRoot = require('fs').existsSync(path.join(outputRoot, 'public'))
-    ? path.join(outputRoot, 'public')
-    : require('fs').existsSync(path.join(outputRoot, '.output', 'public'))
-      ? path.join(outputRoot, '.output', 'public')
-      : path.join(outputRoot, 'dist-electron', 'public')
+  const publicRootCandidates = [
+    path.join(outputRoot, 'public'),
+    path.join(outputRoot, '..', 'public'),
+    path.join(outputRoot, '.output', 'public'),
+    path.join(outputRoot, 'dist-electron', 'public'),
+    path.join(appRuntimeRoot, 'public'),
+    path.join(appRuntimeRoot, 'dist-electron', 'public'),
+    path.join(appRuntimeRoot, '.output', 'public'),
+  ].filter((candidate) => require('fs').existsSync(candidate))
+  const publicRoot = publicRootCandidates[0] || path.join(outputRoot, 'public') || path.join(appRuntimeRoot, 'public')
 
   async function serveAsset(request) {
     if (request.method !== 'GET' && request.method !== 'HEAD') return null
 
     const pathname = new URL(request.url || '/', 'http://127.0.0.1').pathname
     if (pathname.includes('..')) return null
-    if (pathname.startsWith('/src/') || pathname.startsWith('/@')) return null
+    if (!isFilesystemAssetRequest(pathname, app.isPackaged)) return null
 
-    const candidateRoots = [publicRoot, outputRoot]
+    const candidateRoots = Array.from(
+      new Set([
+        publicRoot,
+        path.join(outputRoot, 'public'),
+        outputRoot,
+        appRuntimeRoot,
+        path.join(appRuntimeRoot, 'public'),
+        path.join(appRuntimeRoot, 'dist-electron'),
+        path.join(appRuntimeRoot, '.output'),
+        path.join(outputRoot, 'dist-electron'),
+      ]),
+    )
     const assetCandidates = []
 
     if (pathname !== '/') {
@@ -193,6 +228,27 @@ async function startLocalServer() {
         if (value) headers.set(name, Array.isArray(value) ? value.join(', ') : value)
       }
 
+      if (app.isPackaged && shouldServeSpaIndex(pathname, true)) {
+        const indexCandidates = [
+          path.join(outputRoot, 'public', 'index.html'),
+          path.join(outputRoot, '..', 'public', 'index.html'),
+          path.join(outputRoot, 'dist-electron', 'public', 'index.html'),
+          path.join(outputRoot, 'public', 'index.html'),
+          path.join(appRuntimeRoot, 'public', 'index.html'),
+          path.join(appRuntimeRoot, 'dist-electron', 'public', 'index.html'),
+          path.join(outputRoot, 'index.html'),
+          path.join(outputRoot, '..', 'index.html'),
+          path.join(appRuntimeRoot, 'index.html'),
+        ]
+
+        const packagedShell = readPackagedHtmlShell('', indexCandidates, publicRoot, true)
+        if (packagedShell) {
+          response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+          response.end(Buffer.from(packagedShell, 'utf-8'))
+          return
+        }
+      }
+
       const webResponse = await fetchHandler(
         new Request(`http://${host}${request.url}`, {
           method: request.method,
@@ -204,6 +260,51 @@ async function startLocalServer() {
           waitUntil() {},
         },
       )
+
+      if (webResponse.status < 400) {
+        console.log(`[server] ${request.method} ${request.url} -> ${webResponse.status}`)
+        const contentType = webResponse.headers.get('content-type') || ''
+        const rawText = await webResponse.text()
+        const finalBody = contentType.includes('text/html')
+          ? normalizeBuiltHtmlTemplate(rawText, publicRoot, app.isPackaged)
+          : rawText
+
+        response.writeHead(webResponse.status, Object.fromEntries(webResponse.headers))
+        response.end(Buffer.from(finalBody, 'utf-8'))
+        return
+      }
+
+      if (shouldServeSpaIndex(pathname, app.isPackaged)) {
+        const indexCandidates = app.isPackaged
+          ? [
+              path.join(outputRoot, 'public', 'index.html'),
+              path.join(outputRoot, '..', 'public', 'index.html'),
+              path.join(outputRoot, 'dist-electron', 'public', 'index.html'),
+              path.join(appRuntimeRoot, 'public', 'index.html'),
+            ]
+          : [
+              path.join(appRuntimeRoot, 'index.html'),
+              path.join(appRuntimeRoot, 'public', 'index.html'),
+              path.join(outputRoot, 'index.html'),
+              path.join(outputRoot, '..', 'index.html'),
+              path.join(outputRoot, 'public', 'index.html'),
+              path.join(outputRoot, '..', 'public', 'index.html'),
+            ]
+
+        for (const indexPath of indexCandidates) {
+          try {
+            const candidate = await fs.readFile(indexPath)
+            const htmlText = normalizeBuiltHtmlTemplate(candidate.toString('utf-8'), publicRoot, app.isPackaged)
+            response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+            response.end(Buffer.from(htmlText, 'utf-8'))
+            return
+          } catch (error) {
+            if (error && error.code !== 'ENOENT') {
+              throw error
+            }
+          }
+        }
+      }
 
       console.log(`[server] ${request.method} ${request.url} -> ${webResponse.status}`)
       response.writeHead(webResponse.status, Object.fromEntries(webResponse.headers))
@@ -222,12 +323,40 @@ async function startLocalServer() {
 
 async function createWindow() {
   let url = 'http://127.0.0.1:4173/'
+  const outputRoot = resolveAppOutputRoot({
+    appIsPackaged: app.isPackaged,
+    projectRoot: path.join(__dirname, '..'),
+    resourcesPath: process.resourcesPath,
+  })
+  const hasBuiltServer = hasBuiltRuntimeOutput({
+    appIsPackaged: app.isPackaged,
+    projectRoot: path.join(__dirname, '..'),
+    resourcesPath: process.resourcesPath,
+    fsImpl: require('fs'),
+  })
+  const packagedRuntimeRoot = resolveAppRuntimeRoot({
+    appIsPackaged: true,
+    projectRoot: path.join(__dirname, '..'),
+    resourcesPath: process.resourcesPath,
+    fsImpl: require('fs'),
+  })
+  const packagedRuntimeHasVite = packagedRuntimeRoot
+    ? require('fs').existsSync(path.join(packagedRuntimeRoot, 'node_modules', 'vite'))
+    : false
+  const forceDevRuntime = process.argv.includes('--dev-runtime')
+  const shouldUseBuiltRuntime = hasBuiltServer && !forceDevRuntime
 
-  if (app.isPackaged) {
+  if (shouldUseBuiltRuntime) {
     if (!localServer) {
       localServer = await startLocalServer()
     }
     url = `http://127.0.0.1:${localServer.port}${process.argv.includes('--open-referrals') ? '/referrals' : '/'}`
+  } else if (packagedRuntimeHasVite && forceDevRuntime) {
+    const port = await startViteDevServer()
+    url = `http://127.0.0.1:${port}${process.argv.includes('--open-referrals') ? '/referrals' : '/'}`
+  } else if (packagedRuntimeHasVite) {
+    const port = await startViteDevServer()
+    url = `http://127.0.0.1:${port}${process.argv.includes('--open-referrals') ? '/referrals' : '/'}`
   } else {
     const port = await startViteDevServer()
     url = `http://127.0.0.1:${port}${process.argv.includes('--open-referrals') ? '/referrals' : '/'}`
