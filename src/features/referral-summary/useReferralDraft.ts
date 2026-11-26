@@ -70,6 +70,7 @@ export const createEmptyDraft = (): ReferralDraft => ({
 const STORAGE_NAMESPACE = "bhagwati:referral-draft";
 
 function readDraftFromStorage(key: string): ReferralDraft | null {
+  if (typeof window === "undefined" || !window.localStorage) return null;
   const raw = window.localStorage.getItem(key);
   if (!raw) return null;
   try {

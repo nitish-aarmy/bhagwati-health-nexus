@@ -88,7 +88,7 @@ function seedDatabase(): LocalDb {
       {
         id: adminId,
         email: "admin@bhagwati.local",
-        password: "Admin@12345",
+        password: "Admin212345",
         raw_user_meta_data: { full_name: "Bhagwati Admin" },
         created_at: now,
       },
@@ -240,7 +240,11 @@ function saveDb(db: LocalDb) {
 }
 
 export function insertLocalPatient(row: AnyRecord): AnyRecord {
-  if (!isBrowser()) throw new Error("Local patient insertion is only available in the app console.");
+  if (!isBrowser()) {
+    // In non-browser contexts (SSR), return a seeded-row shape without persisting.
+    const db = seedDatabase();
+    return tableDefaults("patients", row, db);
+  }
   const db = getDb();
   const inserted = tableDefaults("patients", row, db);
   db.tables.patients.push(inserted);
@@ -329,14 +333,15 @@ function ensureInvoiceNumber(db: LocalDb): string {
   return `INV-${new Date().getFullYear()}-${padded}`;
 }
 
-function getUserByIdentifier(db: LocalDb, identifier: string): LocalUser | null {
-  const emailInput = identifier.trim().toLowerCase();
+function getUserByIdentifier(db: LocalDb, identifier: string, email?: string, mobile?: string): LocalUser | null {
+  const emailInput = email ? email.trim().toLowerCase() : identifier.trim().toLowerCase();
   const phoneInput = normalizePhone(identifier);
+  const mobileInput = mobile ? normalizePhone(mobile) : null;
 
   let user = db.auth_users.find(
     (u) =>
-      u.email.toLowerCase() === emailInput ||
-      (phoneInput != null && normalizePhone(u.phone ?? null) === phoneInput),
+      (emailInput != null && u.email.toLowerCase() === emailInput) ||
+      (phoneInput != null && (normalizePhone(u.phone ?? null) === phoneInput || normalizePhone(mobileInput ?? u.phone ?? null) === phoneInput)),
   );
 
   if (!user && phoneInput) {
@@ -702,8 +707,8 @@ const supabaseImpl = {
 
     async signInWithPassword(credentials: { email: string; password: string }) {
       const db = getDb();
-      const phoneInput = normalizePhone(credentials.email);
-      const user = getUserByIdentifier(db, credentials.email);
+      const phoneInput = normalizePhone(credentials.mobile ?? credentials.email);
+      const user = getUserByIdentifier(db, credentials.email, credentials.email, credentials.mobile);
 
       if (!user) {
         if (phoneInput && hasPatientRecordByMobile(db, phoneInput)) {

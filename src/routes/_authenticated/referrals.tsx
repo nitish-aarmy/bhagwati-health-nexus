@@ -164,9 +164,13 @@ function nextSummaryId(summaryMode: SummaryMode) {
   const key = `${prefix}-${year}`;
   let sequence = 0;
   try {
-    const stored = JSON.parse(window.localStorage.getItem(SUMMARY_SEQUENCE_KEY) || "{}") as Record<string, number>;
-    sequence = Number(stored[key] || 0) + 1;
-    window.localStorage.setItem(SUMMARY_SEQUENCE_KEY, JSON.stringify({ ...stored, [key]: sequence }));
+    if (typeof window === "undefined" || !window.localStorage) {
+      sequence = Date.now() % 100000;
+    } else {
+      const stored = JSON.parse(window.localStorage.getItem(SUMMARY_SEQUENCE_KEY) || "{}") as Record<string, number>;
+      sequence = Number(stored[key] || 0) + 1;
+      window.localStorage.setItem(SUMMARY_SEQUENCE_KEY, JSON.stringify({ ...stored, [key]: sequence }));
+    }
   } catch {
     sequence = Date.now() % 100000;
   }

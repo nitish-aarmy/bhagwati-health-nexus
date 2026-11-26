@@ -14,6 +14,42 @@ const {
 
 let viteProcess = null
 let localServer = null
+let mainWindow = null
+
+// The packaged renderer loads the app from http://127.0.0.1:<port>. Because
+// localStorage (which backs the entire local database, auth session and saved
+// drafts) is scoped per-origin INCLUDING the port, the server MUST listen on a
+// stable, deterministic port across launches. A random port would make every
+// restart look like a brand-new browser with empty storage — patients,
+// discharge drafts and the sign-in session would all appear to "disappear".
+const PREFERRED_SERVER_PORTS = [4173, 4174, 4175, 4176, 4177, 4178, 4179, 4180]
+
+async function listenOnStablePort(server) {
+  let lastError = null
+  for (const port of PREFERRED_SERVER_PORTS) {
+    try {
+      await new Promise((resolve, reject) => {
+        const onError = (error) => {
+          server.removeListener('listening', onListening)
+          reject(error)
+        }
+        const onListening = () => {
+          server.removeListener('error', onError)
+          resolve()
+        }
+        server.once('error', onError)
+        server.once('listening', onListening)
+        server.listen(port, '127.0.0.1')
+      })
+      const address = server.address()
+      return typeof address === 'object' && address ? address.port : port
+    } catch (error) {
+      lastError = error
+      // Port busy (e.g. a previous instance still shutting down); try the next.
+    }
+  }
+  throw lastError || new Error('Unable to bind a stable local port for Bhagwati Health Nexus.')
+}
 
 function resolveProjectSourceRoot() {
   const projectRoot = resolveAppRuntimeRoot({
@@ -316,9 +352,8 @@ async function startLocalServer() {
     }
   })
 
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address()
-  return { server, port: typeof address === 'object' && address ? address.port : 0 }
+  const boundPort = await listenOnStablePort(server)
+  return { server, port: boundPort }
 }
 
 async function createWindow() {
@@ -362,7 +397,21 @@ async function createWindow() {
     url = `http://127.0.0.1:${port}${process.argv.includes('--open-referrals') ? '/referrals' : '/'}`
   }
 
-  const win = new BrowserWindow({
+  const gotTheLock = app.requestSingleInstanceLock()
+    ? () => {
+        if (mainWindow) {
+          if (mainWindow.isMinimized()) mainWindow.restore()
+          mainWindow.focus()
+        }
+      }
+    : null;
+
+  if (!gotTheLock) {
+    app.quit()
+    return
+  }
+
+  const mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
     webPreferences: {
@@ -372,16 +421,16 @@ async function createWindow() {
     },
   })
 
-  win.webContents.on('console-message', (_event, _level, message) => {
+  mainWindow.webContents.on('console-message', (_event, _level, message) => {
     console.log(`[renderer] ${message}`)
   })
-  win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
     console.error(`[renderer] load failed ${errorCode}: ${errorDescription} (${validatedURL})`)
   })
-  win.webContents.on('did-finish-load', () => {
+  mainWindow.webContents.on('did-finish-load', () => {
     console.log('[renderer] load finished')
   })
-  win.on('closed', () => {
+  mainWindow.on('closed', () => {
     if (localServer) {
       const closeTarget = localServer.server || localServer
       if (closeTarget && typeof closeTarget.close === 'function') {
@@ -392,7 +441,7 @@ async function createWindow() {
     stopViteServer()
   })
 
-  win.loadURL(url)
+  mainWindow.loadURL(url)
 }
 
 app.whenReady().then(createWindow).catch((error) => {
