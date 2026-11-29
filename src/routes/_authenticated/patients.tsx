@@ -21,7 +21,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { insertLocalPatient, supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/integrations/supabase/client";
+import { recordAudit } from "@/lib/audit";
 import { patientsQuery } from "@/lib/queries";
 import { guardModuleAccess } from "@/lib/route-guards";
 
@@ -58,16 +59,27 @@ function PatientsPage() {
       const parsed = patientSchema.safeParse(raw);
       if (!parsed.success) throw new Error(parsed.error.issues[0]!.message);
       const v = parsed.data;
-      const inserted = insertLocalPatient({
-        full_name: v.full_name,
-        phone: v.phone,
-        gender: v.gender || "other",
-        age: v.age ?? null,
-        blood_group: v.blood_group || null,
-        address: v.address || null,
-        lead_source: v.lead_source || null,
-        referring_doctor: v.referring_doctor || null,
-        allergies: v.allergies || null,
+      const { data: inserted, error } = await supabase
+        .from("patients")
+        .insert({
+          full_name: v.full_name,
+          phone: v.phone,
+          gender: v.gender || "other",
+          age: v.age ?? null,
+          blood_group: v.blood_group || null,
+          address: v.address || null,
+          lead_source: v.lead_source || null,
+          referring_doctor: v.referring_doctor || null,
+          allergies: v.allergies || null,
+        })
+        .select()
+        .single();
+      if (error) throw error;
+      await recordAudit({
+        action: "patient.registered",
+        entity: "patients",
+        entityId: inserted.id,
+        metadata: { uhid: inserted.uhid },
       });
       return inserted as typeof inserted & { id: string; uhid: string; full_name: string };
     },

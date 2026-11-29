@@ -21,8 +21,10 @@ import { Route as AuthenticatedCrmRouteImport } from './routes/_authenticated/cr
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
 import { Route as AuthenticatedEnquiriesRouteImport } from './routes/_authenticated/enquiries'
 import { Route as AuthenticatedFollowupsRouteImport } from './routes/_authenticated/followups'
+import { Route as AuthenticatedIpdRouteImport } from './routes/_authenticated/ipd'
 import { Route as AuthenticatedLaboratoryRouteImport } from './routes/_authenticated/laboratory'
 import { Route as AuthenticatedPatientsRouteImport } from './routes/_authenticated/patients'
+import { Route as AuthenticatedPharmacyRouteImport } from './routes/_authenticated/pharmacy'
 import { Route as AuthenticatedPortalRouteImport } from './routes/_authenticated/portal'
 import { Route as AuthenticatedReferralsRouteImport } from './routes/_authenticated/referrals'
 
@@ -87,6 +89,11 @@ const AuthenticatedFollowupsRoute = AuthenticatedFollowupsRouteImport.update({
   path: '/followups',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedIpdRoute = AuthenticatedIpdRouteImport.update({
+  id: '/ipd',
+  path: '/ipd',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedLaboratoryRoute = AuthenticatedLaboratoryRouteImport.update({
   id: '/laboratory',
   path: '/laboratory',
@@ -95,6 +102,11 @@ const AuthenticatedLaboratoryRoute = AuthenticatedLaboratoryRouteImport.update({
 const AuthenticatedPatientsRoute = AuthenticatedPatientsRouteImport.update({
   id: '/patients',
   path: '/patients',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPharmacyRoute = AuthenticatedPharmacyRouteImport.update({
+  id: '/pharmacy',
+  path: '/pharmacy',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedPortalRoute = AuthenticatedPortalRouteImport.update({
@@ -120,8 +132,10 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/enquiries': typeof AuthenticatedEnquiriesRoute
   '/followups': typeof AuthenticatedFollowupsRoute
+  '/ipd': typeof AuthenticatedIpdRoute
   '/laboratory': typeof AuthenticatedLaboratoryRoute
   '/patients': typeof AuthenticatedPatientsRoute
+  '/pharmacy': typeof AuthenticatedPharmacyRoute
   '/portal': typeof AuthenticatedPortalRoute
   '/referrals': typeof AuthenticatedReferralsRoute
 }
@@ -137,8 +151,10 @@ export interface FileRoutesByTo {
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/enquiries': typeof AuthenticatedEnquiriesRoute
   '/followups': typeof AuthenticatedFollowupsRoute
+  '/ipd': typeof AuthenticatedIpdRoute
   '/laboratory': typeof AuthenticatedLaboratoryRoute
   '/patients': typeof AuthenticatedPatientsRoute
+  '/pharmacy': typeof AuthenticatedPharmacyRoute
   '/portal': typeof AuthenticatedPortalRoute
   '/referrals': typeof AuthenticatedReferralsRoute
 }
@@ -156,8 +172,10 @@ export interface FileRoutesById {
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
   '/_authenticated/enquiries': typeof AuthenticatedEnquiriesRoute
   '/_authenticated/followups': typeof AuthenticatedFollowupsRoute
+  '/_authenticated/ipd': typeof AuthenticatedIpdRoute
   '/_authenticated/laboratory': typeof AuthenticatedLaboratoryRoute
   '/_authenticated/patients': typeof AuthenticatedPatientsRoute
+  '/_authenticated/pharmacy': typeof AuthenticatedPharmacyRoute
   '/_authenticated/portal': typeof AuthenticatedPortalRoute
   '/_authenticated/referrals': typeof AuthenticatedReferralsRoute
 }
@@ -175,8 +193,10 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/enquiries'
     | '/followups'
+    | '/ipd'
     | '/laboratory'
     | '/patients'
+    | '/pharmacy'
     | '/portal'
     | '/referrals'
   fileRoutesByTo: FileRoutesByTo
@@ -192,8 +212,10 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/enquiries'
     | '/followups'
+    | '/ipd'
     | '/laboratory'
     | '/patients'
+    | '/pharmacy'
     | '/portal'
     | '/referrals'
   id:
@@ -210,8 +232,10 @@ export interface FileRouteTypes {
     | '/_authenticated/dashboard'
     | '/_authenticated/enquiries'
     | '/_authenticated/followups'
+    | '/_authenticated/ipd'
     | '/_authenticated/laboratory'
     | '/_authenticated/patients'
+    | '/_authenticated/pharmacy'
     | '/_authenticated/portal'
     | '/_authenticated/referrals'
   fileRoutesById: FileRoutesById
@@ -309,6 +333,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedFollowupsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/ipd': {
+      id: '/_authenticated/ipd'
+      path: '/ipd'
+      fullPath: '/ipd'
+      preLoaderRoute: typeof AuthenticatedIpdRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/laboratory': {
       id: '/_authenticated/laboratory'
       path: '/laboratory'
@@ -321,6 +352,13 @@ declare module '@tanstack/react-router' {
       path: '/patients'
       fullPath: '/patients'
       preLoaderRoute: typeof AuthenticatedPatientsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/pharmacy': {
+      id: '/_authenticated/pharmacy'
+      path: '/pharmacy'
+      fullPath: '/pharmacy'
+      preLoaderRoute: typeof AuthenticatedPharmacyRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/portal': {
@@ -349,8 +387,10 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
   AuthenticatedEnquiriesRoute: typeof AuthenticatedEnquiriesRoute
   AuthenticatedFollowupsRoute: typeof AuthenticatedFollowupsRoute
+  AuthenticatedIpdRoute: typeof AuthenticatedIpdRoute
   AuthenticatedLaboratoryRoute: typeof AuthenticatedLaboratoryRoute
   AuthenticatedPatientsRoute: typeof AuthenticatedPatientsRoute
+  AuthenticatedPharmacyRoute: typeof AuthenticatedPharmacyRoute
   AuthenticatedPortalRoute: typeof AuthenticatedPortalRoute
   AuthenticatedReferralsRoute: typeof AuthenticatedReferralsRoute
 }
@@ -364,8 +404,10 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,
   AuthenticatedEnquiriesRoute: AuthenticatedEnquiriesRoute,
   AuthenticatedFollowupsRoute: AuthenticatedFollowupsRoute,
+  AuthenticatedIpdRoute: AuthenticatedIpdRoute,
   AuthenticatedLaboratoryRoute: AuthenticatedLaboratoryRoute,
   AuthenticatedPatientsRoute: AuthenticatedPatientsRoute,
+  AuthenticatedPharmacyRoute: AuthenticatedPharmacyRoute,
   AuthenticatedPortalRoute: AuthenticatedPortalRoute,
   AuthenticatedReferralsRoute: AuthenticatedReferralsRoute,
 }

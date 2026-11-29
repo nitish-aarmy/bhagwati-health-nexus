@@ -386,32 +386,25 @@ async function createWindow() {
       localServer = await startLocalServer()
     }
     url = `http://127.0.0.1:${localServer.port}${process.argv.includes('--open-referrals') ? '/referrals' : '/'}`
-  } else if (packagedRuntimeHasVite && forceDevRuntime) {
-    const port = await startViteDevServer()
-    url = `http://127.0.0.1:${port}${process.argv.includes('--open-referrals') ? '/referrals' : '/'}`
-  } else if (packagedRuntimeHasVite) {
-    const port = await startViteDevServer()
-    url = `http://127.0.0.1:${port}${process.argv.includes('--open-referrals') ? '/referrals' : '/'}`
   } else {
     const port = await startViteDevServer()
     url = `http://127.0.0.1:${port}${process.argv.includes('--open-referrals') ? '/referrals' : '/'}`
   }
 
   const gotTheLock = app.requestSingleInstanceLock()
-    ? () => {
-        if (mainWindow) {
-          if (mainWindow.isMinimized()) mainWindow.restore()
-          mainWindow.focus()
-        }
-      }
-    : null;
-
   if (!gotTheLock) {
     app.quit()
     return
   }
 
-  const mainWindow = new BrowserWindow({
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.focus()
+    }
+  })
+
+  mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
     webPreferences: {

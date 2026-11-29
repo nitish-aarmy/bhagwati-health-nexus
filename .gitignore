@@ -14,8 +14,12 @@ dist-ssr
 .output
 .vinxi
 .tanstack/**
-.nitro
+.Nitro
 *.local
+.env
+.env.*
+!.env.example
+.data/
 
 # Wrangler / Cloudflare
 .wrangler/

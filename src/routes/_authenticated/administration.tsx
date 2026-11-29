@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
+import { Cloud, Database, RefreshCw, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/AppShell";
@@ -8,6 +9,7 @@ import { EmptyState } from "@/components/StatCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -15,7 +17,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { supabase } from "@/integrations/supabase/client";
+import {
+  configureSupabaseCloud,
+  getSupabaseConnectionConfig,
+  supabase,
+  syncLocalDbToSupabaseCloud,
+  testSupabaseConnection,
+} from "@/integrations/supabase/client";
 import {
   downloadEncryptedBackup,
   downloadPlainBackup,
@@ -39,6 +47,66 @@ function AdministrationPage() {
   const plainInputRef = useRef<HTMLInputElement>(null);
   const encryptedInputRef = useRef<HTMLInputElement>(null);
   const [passphrase, setPassphrase] = useState("");
+  const [connConfig, setConnConfig] = useState(() => getSupabaseConnectionConfig());
+  const [supabaseUrl, setSupabaseUrl] = useState(() =>
+    connConfig.isPlaceholderUrl ? "" : connConfig.url,
+  );
+  const [supabaseAnonKey, setSupabaseAnonKey] = useState(() =>
+    connConfig.isPlaceholderUrl ? "" : connConfig.anonKey,
+  );
+
+  const connectSupabase = useMutation({
+    mutationFn: async () => {
+      const check = await testSupabaseConnection(supabaseUrl, supabaseAnonKey);
+      if (!check.ok) {
+        throw new Error(check.error || "Unable to connect to Supabase project");
+      }
+      const next = configureSupabaseCloud({
+        mode: "cloud",
+        url: supabaseUrl,
+        anonKey: supabaseAnonKey,
+      });
+      return { check, next };
+    },
+    onSuccess: ({ check, next }) => {
+      setConnConfig(next);
+      if (check.schemaReady === false) {
+        toast.warning(
+          check.error ||
+            "Connected to Supabase host, but migrations need to be applied.",
+        );
+      } else {
+        toast.success(`Connected to Supabase Cloud (${check.latencyMs ?? 0}ms)`);
+      }
+      void queryClient.invalidateQueries();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const switchToLocalMode = () => {
+    const next = configureSupabaseCloud({
+      mode: "local",
+      url: supabaseUrl,
+      anonKey: supabaseAnonKey,
+    });
+    setConnConfig(next);
+    toast.success("Switched to local offline resilience mode");
+    void queryClient.invalidateQueries();
+  };
+
+  const syncToCloud = useMutation({
+    mutationFn: async () => {
+      const res = await syncLocalDbToSupabaseCloud();
+      if (!res.ok) throw new Error(res.error || "Cloud sync failed");
+      return res;
+    },
+    onSuccess: (res) => {
+      const total = Object.values(res.syncedCounts ?? {}).reduce((a, b) => a + b, 0);
+      toast.success(`Synced ${total} local records to Supabase Cloud`);
+      void queryClient.invalidateQueries();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
 
   const assignRole = useMutation({
     mutationFn: async ({ userId, role }: { userId: string; role: AppRole }) => {
@@ -125,8 +193,87 @@ function AdministrationPage() {
     <div>
       <PageHeader
         title="Administration"
-        description="User roles, privilege governance and immutable audit review."
+        description="Supabase cloud connection, user roles, privilege governance and immutable audit review."
       />
+
+      <section className="neo mb-6 overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 px-4 py-3">
+          <div>
+            <h2 className="flex items-center gap-2 font-display text-lg font-semibold">
+              <Cloud className="size-4 text-primary" /> Supabase database connection
+            </h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Primary cloud PostgreSQL backend with automatic offline hospital LAN fallback.
+            </p>
+          </div>
+          <Badge variant={connConfig.mode === "cloud" ? "default" : "secondary"} className="gap-1.5">
+            {connConfig.mode === "cloud" ? (
+              <>
+                <ShieldCheck className="size-3.5" /> Supabase Cloud Active
+              </>
+            ) : (
+              <>
+                <Database className="size-3.5" /> Offline Fallback Active
+              </>
+            )}
+          </Badge>
+        </div>
+
+        <div className="grid gap-4 p-4 lg:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="supabase-url">Supabase Project URL</Label>
+            <Input
+              id="supabase-url"
+              placeholder="https://<project-ref>.supabase.co"
+              value={supabaseUrl}
+              onChange={(e) => setSupabaseUrl(e.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="supabase-anon-key">Supabase Publishable / Anon Key</Label>
+            <Input
+              id="supabase-anon-key"
+              type="password"
+              placeholder="sb_publishable_... or eyJhbGci..."
+              value={supabaseAnonKey}
+              onChange={(e) => setSupabaseAnonKey(e.target.value)}
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2 lg:col-span-2">
+            <Button
+              type="button"
+              onClick={() => connectSupabase.mutate()}
+              disabled={connectSupabase.isPending}
+              className="gap-2"
+            >
+              <Cloud className="size-4" />
+              {connectSupabase.isPending ? "Verifying connection…" : "Test & Connect Supabase Cloud"}
+            </Button>
+            {connConfig.mode === "cloud" && (
+              <>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => syncToCloud.mutate()}
+                  disabled={syncToCloud.isPending}
+                  className="gap-2"
+                >
+                  <RefreshCw className="size-4" />
+                  {syncToCloud.isPending ? "Syncing…" : "Sync Local Records to Supabase"}
+                </Button>
+                <Button type="button" variant="outline" onClick={switchToLocalMode}>
+                  Switch to Offline Mode
+                </Button>
+              </>
+            )}
+            {connConfig.isPlaceholderUrl && connConfig.mode === "local" && (
+              <p className="text-xs text-muted-foreground">
+                Note: The legacy project in <code>.env</code> (<code>euzehsuyucgwzghsqpln.supabase.co</code>) is decommissioned. Enter your active Supabase project credentials above or in <code>.env</code>.
+              </p>
+            )}
+          </div>
+        </div>
+      </section>
 
       <section className="neo mb-6 overflow-hidden">
         <div className="border-b border-border/60 px-4 py-3">

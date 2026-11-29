@@ -1,13 +1,16 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   Activity,
+  BedDouble,
   CalendarDays,
   FlaskConical,
   FileText,
   LayoutDashboard,
   LogOut,
+  MessageSquare,
   Moon,
   PhoneCall,
+  Pill,
   Receipt,
   ShieldCheck,
   Sun,
@@ -32,8 +35,11 @@ type NavItem = {
 const NAV_ITEMS: NavItem[] = [
   { key: "dashboard", label: "Dashboard", to: "/dashboard", icon: LayoutDashboard },
   { key: "patients", label: "Patients", to: "/patients", icon: Users },
+  { key: "enquiries", label: "Enquiries", to: "/enquiries", icon: MessageSquare },
   { key: "appointments", label: "Appointments", to: "/appointments", icon: CalendarDays },
+  { key: "ipd", label: "IPD Ward & Beds", to: "/ipd", icon: BedDouble },
   { key: "laboratory", label: "Laboratory", to: "/laboratory", icon: FlaskConical },
+  { key: "pharmacy", label: "Pharmacy", to: "/pharmacy", icon: Pill },
   { key: "billing", label: "Billing", to: "/billing", icon: Receipt },
   { key: "followups", label: "Follow-ups", to: "/followups", icon: BellRing },
   { key: "referrals", label: "Referrals", to: "/referrals", icon: FileText },
@@ -99,26 +105,26 @@ export function AppShell({ children }: { children: ReactNode }) {
             <BrandMark />
           </div>
           <nav className="mt-6 space-y-1 flex-1 overflow-auto">
-          {items.map((item) => {
-            const active = pathname.startsWith(item.to);
-            const Icon = item.icon;
-            return (
-              <Link
-                key={item.to}
-                to={item.to}
-                onClick={() => setOpen(false)}
-                className={cn(
-                  "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-smooth",
-                  active
-                    ? "neo-sm text-primary"
-                    : "text-sidebar-foreground hover:bg-sidebar-accent",
-                )}
-              >
-                <Icon className="size-4" />
-                {item.label}
-              </Link>
-            );
-          })}
+            {items.map((item) => {
+              const active = pathname.startsWith(item.to);
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  onClick={() => setOpen(false)}
+                  className={cn(
+                    "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-smooth",
+                    active
+                      ? "neo-sm text-primary"
+                      : "text-sidebar-foreground hover:bg-sidebar-accent",
+                  )}
+                >
+                  <Icon className="size-4" />
+                  {item.label}
+                </Link>
+              );
+            })}
           </nav>
 
           <div className="mt-4 pb-4">
@@ -129,7 +135,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               <p className="text-xs text-muted-foreground">{primaryRoleLabel(roles)}</p>
             </div>
             <div className="px-1">
-              <Button variant="ghost" className="w-full justify-start gap-2" onClick={() => void signOut()}>
+              <Button
+                variant="ghost"
+                className="w-full justify-start gap-2"
+                onClick={() => void signOut()}
+              >
                 <LogOut className="size-4" /> Sign out
               </Button>
             </div>
