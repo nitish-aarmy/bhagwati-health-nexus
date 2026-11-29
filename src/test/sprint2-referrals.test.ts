@@ -1011,4 +1011,159 @@ describe("Sprint 2 M4: Referrals DB Sync (R3) & IPD Handoff Receiver", () => {
     expect(sameAdmission.nextDraft.admissionDate).toBe("2026-11-25");
     expect(sameAdmission.nextDraft.doctorNotes).toBe("IPD WARD: ICU | BED: 102");
   });
+
+  it("handoff mode fills summaryMode on an empty draft but never switches mode on a customized draft", () => {
+    // Empty draft: handoff mode should fill summaryMode
+    const emptyFilled = mergeIpdHandoffIntoDraft(
+      createEmptyDraft(),
+      {
+        patientId: "p-1",
+        admissionId: "adm-1",
+        mode: "referral_summary",
+        admittedAt: "2026-11-20",
+        dischargedAt: "2026-11-27",
+        ward: "ICU",
+        bedNumber: "102",
+      },
+      () => "doc-1",
+    );
+    expect(emptyFilled.applied).toBe(true);
+    expect(emptyFilled.preservedExisting).toBe(false);
+    expect(emptyFilled.nextDraft.summaryMode).toBe("referral_summary");
+    expect(emptyFilled.nextDraft.admissionId).toBe("adm-1");
+    expect(emptyFilled.nextDraft.ward).toBe("ICU");
+    expect(emptyFilled.nextDraft.bedNumber).toBe("102");
+
+    // Customized draft with matching admissionId: empty fields filled, but summaryMode NOT switched
+    const customizedDraft = {
+      ...createEmptyDraft(),
+      patientId: "p-1",
+      summaryMode: "referral_summary" as const,
+      admissionId: "adm-1",
+      admissionDate: "2026-10-01",
+      doctorName: "DR CUSTOM SURGEON",
+      doctors: [{ id: "d-custom", name: "DR CUSTOM SURGEON", degree: "MS", details: "" }],
+      chiefComplaints: ["ABDOMINAL PAIN"],
+      doctorNotes: "Custom post-op dressing note",
+    };
+
+    const matchingHandoff = mergeIpdHandoffIntoDraft(
+      customizedDraft,
+      {
+        patientId: "p-1",
+        admissionId: "adm-1",
+        mode: "discharge_summary",
+        admittedAt: "2026-11-20T08:00:00Z",
+        dischargedAt: "2026-11-27T08:00:00Z",
+        doctorName: "Dr. Other",
+        ward: "General",
+        bedNumber: "G-05",
+      },
+      () => "doc-2",
+    );
+
+    // Empty fields (dischargeDate, ward, bedNumber) are filled from handoff
+    expect(matchingHandoff.applied).toBe(true);
+    expect(matchingHandoff.preservedExisting).toBe(false);
+    // But summaryMode is NEVER switched away from the customized draft's value
+    expect(matchingHandoff.nextDraft.summaryMode).toBe("referral_summary");
+    expect(matchingHandoff.nextDraft.chiefComplaints).toEqual(["ABDOMINAL PAIN"]);
+    expect(matchingHandoff.nextDraft.doctorName).toBe("DR CUSTOM SURGEON");
+    expect(matchingHandoff.nextDraft.dischargeDate).toBe("2026-11-27");
+    expect(matchingHandoff.nextDraft.ward).toBe("General");
+    expect(matchingHandoff.nextDraft.bedNumber).toBe("G-05");
+
+    // Customized draft with CONFLICTING admissionId: nothing applied, existing preserved
+    const conflicting = mergeIpdHandoffIntoDraft(
+      customizedDraft,
+      {
+        patientId: "p-1",
+        admissionId: "adm-999",
+        mode: "discharge_summary",
+        admittedAt: "2026-11-20T08:00:00Z",
+        dischargedAt: "2026-11-27T08:00:00Z",
+        doctorName: "Dr. Other",
+        ward: "General",
+        bedNumber: "G-05",
+      },
+      () => "doc-3",
+    );
+
+    expect(conflicting.applied).toBe(false);
+    expect(conflicting.preservedExisting).toBe(true);
+    expect(conflicting.nextDraft).toEqual(customizedDraft);
+    expect(conflicting.nextDraft.summaryMode).toBe("referral_summary");
+  });
+
+  it("saving in referral_summary mode writes summary_mode='referral_summary' to referral_summaries", async () => {
+    const { data: patient, error: patientErr } = await supabase
+      .from("patients")
+      .insert({
+        full_name: "Referral Mode Patient",
+        phone: "9855566677",
+        gender: "male",
+        age: 45,
+      })
+      .select()
+      .single();
+    expect(patientErr).toBeNull();
+    expect(patient).toBeTruthy();
+
+    const snapshot = normalizeReferralDraft(
+      {
+        ...createEmptyDraft(),
+        patientId: patient!.id,
+        summaryMode: "referral_summary",
+        admissionId: "adm-ref-1",
+        ward: "Private",
+        bedNumber: "P-201",
+        admissionDate: "2026-11-21",
+        dischargeDate: "2026-11-28",
+        chiefComplaints: ["CHEST PAIN"],
+        diagnosis: ["ACS"],
+        referralReason: "CARIOLOGY OPINION",
+        referredHospital: "CITY HEART CENTRE",
+        referredDepartment: "CARDIOLOGY",
+        referredDoctor: "DR ANUP KUMAR",
+        urgency: "priority",
+        transferMode: "Ambulance",
+      },
+      { patientId: patient!.id },
+    );
+
+    const { data: savedRow, error: saveErr } = await supabase
+      .from("referral_summaries")
+      .upsert(
+        {
+          summary_id: "BH/REF/26-28001",
+          patient_id: patient!.id,
+          patient_name: "REFERRAL MODE PATIENT",
+          summary_mode: "referral_summary",
+          status: "ready",
+          draft_snapshot: snapshot as never,
+        },
+        { onConflict: "summary_id" },
+      )
+      .select()
+      .single();
+
+    expect(saveErr).toBeNull();
+    expect(savedRow?.summary_id).toBe("BH/REF/26-28001");
+    expect(savedRow?.summary_mode).toBe("referral_summary");
+    expect(savedRow?.status).toBe("ready");
+
+    const loadedRows = await referralSummariesQuery().queryFn!({} as never);
+    expect(loadedRows).toHaveLength(1);
+    expect(loadedRows[0]?.summary_id).toBe("BH/REF/26-28001");
+    expect(loadedRows[0]?.summary_mode).toBe("referral_summary");
+
+    const restored = normalizeReferralDraft(
+      loadedRows[0]?.draft_snapshot as Record<string, unknown>,
+    );
+    expect(restored.summaryMode).toBe("referral_summary");
+    expect(restored.admissionId).toBe("adm-ref-1");
+    expect(restored.ward).toBe("Private");
+    expect(restored.bedNumber).toBe("P-201");
+    expect(restored.referralReason).toBe("CARIOLOGY OPINION");
+  });
 });
