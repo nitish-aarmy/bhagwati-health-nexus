@@ -26,7 +26,7 @@ async function globalTeardown(): Promise<void> {
       try {
         const response = await fetch(`${BASE_URL}/api/local-db`, {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: { "content-type": "application/json", "x-bhn-local-db": "1" },
           body: snapshot.body,
         });
         posted = response.ok;

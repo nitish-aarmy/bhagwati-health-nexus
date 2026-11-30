@@ -17,7 +17,10 @@ async function globalSetup(): Promise<void> {
     return;
   }
 
-  const response = await fetch(`${BASE_URL}/api/local-db`, { method: "GET" });
+  const response = await fetch(`${BASE_URL}/api/local-db`, {
+    method: "GET",
+    headers: { "x-bhn-local-db": "1" },
+  });
   let snapshot: DbSnapshot;
 
   if (response.status === 200) {

@@ -608,7 +608,7 @@ function scheduleServerDiskPersistence(serializedDb: string) {
     if (!body) return;
     void fetch("/api/local-db", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "x-bhn-local-db": "1" },
       body,
     }).catch(() => {
       // ignore offline/static host without /api/local-db
@@ -621,7 +621,10 @@ export async function hydrateLocalDbFromServerDisk(): Promise<boolean> {
   if (typeof navigator !== "undefined" && /jsdom/i.test(navigator.userAgent)) return false;
   _hydratedFromServer = true;
   try {
-    const response = await fetch("/api/local-db", { method: "GET" });
+    const response = await fetch("/api/local-db", {
+      method: "GET",
+      headers: { "x-bhn-local-db": "1" },
+    });
     if (!response.ok) {
       // Seed server disk from current browser state on first boot
       const current = window.localStorage.getItem(DB_KEY);

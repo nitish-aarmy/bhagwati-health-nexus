@@ -213,7 +213,7 @@ export async function seedCleanBaselineDb(
 
   const response = await page.request.post(`${BASE_URL}/api/local-db`, {
     data: serialized,
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", "x-bhn-local-db": "1" },
   });
   expect(response.ok()).toBe(true);
 
@@ -272,7 +272,9 @@ export async function waitForLocalDbSync(page: Page, action: () => Promise<void>
 }
 
 export async function readServerLocalDb(request: APIRequestContext): Promise<LocalDbPayload> {
-  const response = await request.get(`${BASE_URL}/api/local-db`);
+  const response = await request.get(`${BASE_URL}/api/local-db`, {
+    headers: { "x-bhn-local-db": "1" },
+  });
   expect(response.ok()).toBe(true);
   return (await response.json()) as LocalDbPayload;
 }
