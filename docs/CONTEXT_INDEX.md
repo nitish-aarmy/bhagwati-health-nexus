@@ -13,6 +13,7 @@ Line counts as of branch `sprint2-m4-m5` (29 Nov 2026). Files marked BIG: grep +
 | Roles / route guard | `src/lib/roles.ts` (114), `src/lib/route-guards.ts` (28), `src/components/AppShell.tsx` (194) |
 | Audit | `src/lib/audit.ts` (39) |
 | Auth / signup / OTP | `src/routes/auth.tsx` (478), `src/lib/sms-otp.ts` (121), `src/server.ts` |
+| Patient account linking (SEC-1) | `docs/runbooks/SEC-1_patient_account_linking.md`, `src/lib/patient-account-link.ts`, `src/lib/mobile.ts` |
 | Reception / patients | `src/routes/enquiry.tsx` (159), `_authenticated/enquiries.tsx` (161), `patients.tsx` (221) |
 | OPD / prescriptions | `_authenticated/appointments.tsx` (542) |
 | Laboratory | `_authenticated/laboratory.tsx` (677) |

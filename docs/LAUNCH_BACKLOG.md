@@ -4,7 +4,7 @@ P0 = blocks a real-patient pilot. Effort = rough estimate for 1 dev + AI agent.
 
 | ID | P | Item | Effort | Status |
 |---|---|---|---|---|
-| SEC-1 | P0 | Patient signup claims any mobile without OTP; `handle_new_user()` links to an existing patient by that mobile (and an all-non-digit mobile matches the oldest patient). Verify phone before linking (Supabase phone OTP or server-side Fast2SMS verify). Draft fix in `supabase/migrations/*_fix_signup_patient_linking.sql`. | 2–3 d | TODO |
+| SEC-1 | P0 | Patient signup claims any mobile without OTP; `handle_new_user()` links to an existing patient by that mobile (and an all-non-digit mobile matches the oldest patient). Verify phone before linking (Supabase phone OTP or server-side Fast2SMS verify). Draft fix in `supabase/migrations/*_fix_signup_patient_linking.sql`. | 2–3 d | DONE on branch cto-setup — see docs/runbooks/SEC-1_patient_account_linking.md; owner must apply migration + review old links |
 | SEC-2 | P0 | Password reset OTP is generated and checked in the browser (local DB) and shown in a toast when SMS fails; no cloud-mode reset. Move to server-side OTP (Supabase Auth phone or an edge function). | 2 d | TODO |
 | SEC-3 | P0 | Stop tracking `.env` (`git rm --cached .env`); keep `.env.example`. Rotate keys if a non-publishable key was ever committed (check history). | 0.5 d | TODO |
 | SEC-4 | P0 | Dev server: `/api/local-db` GET/POST is unauthenticated and `allowedHosts: true` + `localtunnel` dep → anyone with a tunnel URL can read/overwrite the whole DB. Remove tunnel use with real data; bind only to 127.0.0.1; never run real data in dev mode. | 0.5 d | TODO |

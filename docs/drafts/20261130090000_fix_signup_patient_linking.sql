@@ -1,3 +1,4 @@
+-- SUPERSEDED by supabase/migrations/20261130090000_secure_patient_account_linking.sql (do not apply this draft).
 -- DRAFT — review before applying (SEC-1). Not tested against a live database.
 -- Problem: handle_new_user() trusts raw_user_meta_data->>'mobile' (set by the
 -- client at signUp, unverified) and links the new auth user to an existing
