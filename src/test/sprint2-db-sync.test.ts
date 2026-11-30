@@ -5,10 +5,10 @@ import {
   DB_KEY,
   readLocalDbSnapshot,
   resetLocalDb,
-  supabase,
   syncLocalDbToSupabaseCloud,
   writeLocalDbSnapshot,
 } from "@/integrations/supabase/client";
+import { looseSupabase as supabase } from "@/test/loose-supabase";
 import {
   ipdAdmissionsQuery,
   pharmacyDispensesQuery,
@@ -93,10 +93,10 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .select("*, patients(full_name, uhid, phone)");
     expect(legacyErr).toBeNull();
     expect(legacyRows).toHaveLength(1);
-    expect(legacyRows[0].ward).toBe("PRIVATE");
-    expect(legacyRows[0].nursing_notes).toBeNull();
-    expect(legacyRows[0].doctor_notes).toBeNull();
-    expect(legacyRows[0].patients?.full_name).toBe("Abhishek Kumar");
+    expect(legacyRows![0]!.ward).toBe("PRIVATE");
+    expect(legacyRows![0]!.nursing_notes).toBeNull();
+    expect(legacyRows![0]!.doctor_notes).toBeNull();
+    expect(legacyRows![0]!.patients?.full_name).toBe("Abhishek Kumar");
 
     const { data: updated, error: updateErr } = await supabase
       .from("ipd_admissions")
@@ -113,10 +113,10 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .single();
 
     expect(updateErr).toBeNull();
-    expect(updated.ward).toBe("Private");
-    expect(updated.bed_number).toBe("P-102");
-    expect(updated.nursing_notes).toBe("Vitals stable; IV line patent");
-    expect(updated.doctor_notes).toBe("Continue IV fluids and monitor temperature");
+    expect(updated!.ward).toBe("Private");
+    expect(updated!.bed_number).toBe("P-102");
+    expect(updated!.nursing_notes).toBe("Vitals stable; IV line patent");
+    expect(updated!.doctor_notes).toBe("Continue IV fluids and monitor temperature");
 
     const parsed = JSON.parse(readLocalDbSnapshot()) as {
       tables: { pharmacy_inventory: unknown[]; pharmacy_dispenses: unknown[] };
@@ -150,8 +150,8 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .single();
 
     expect(invErr).toBeNull();
-    expect(batch.stock_quantity).toBe(120);
-    expect(batch.notes).toBeNull();
+    expect(batch!.stock_quantity).toBe(120);
+    expect(batch!.notes).toBeNull();
 
     // Upsert by composite key (medicine_name,batch_number) without id
     const { data: upsertedBatch, error: upsertErr } = await supabase
@@ -170,8 +170,8 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .single();
 
     expect(upsertErr).toBeNull();
-    expect(upsertedBatch.id).toBe(batch.id);
-    expect(upsertedBatch.stock_quantity).toBe(105);
+    expect(upsertedBatch!.id).toBe(batch!.id);
+    expect(upsertedBatch!.stock_quantity).toBe(105);
 
     const { data: lowStockCheck } = await supabase
       .from("pharmacy_inventory")
@@ -184,10 +184,10 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
     const { data: dispense, error: dispErr } = await supabase
       .from("pharmacy_dispenses")
       .insert({
-        patient_id: patient.id,
-        inventory_id: batch.id,
-        medicine_name: batch.medicine_name,
-        batch_number: batch.batch_number,
+        patient_id: patient!.id,
+        inventory_id: batch!.id,
+        medicine_name: batch!.medicine_name,
+        batch_number: batch!.batch_number,
         quantity: 15,
         unit_price: 2.5,
         total_amount: 37.5,
@@ -197,7 +197,7 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .single();
 
     expect(dispErr).toBeNull();
-    expect(dispense.quantity).toBe(15);
+    expect(dispense!.quantity).toBe(15);
 
     const { data: joinedDispenses, error: joinErr } = await supabase
       .from("pharmacy_dispenses")
@@ -205,8 +205,8 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
 
     expect(joinErr).toBeNull();
     expect(joinedDispenses).toHaveLength(1);
-    expect(joinedDispenses[0].patients?.full_name).toBe("Meera Singh");
-    expect(joinedDispenses[0].patients?.uhid).toBe(patient.uhid);
+    expect(joinedDispenses![0]!.patients?.full_name).toBe("Meera Singh");
+    expect(joinedDispenses![0]!.patients?.uhid).toBe(patient!.uhid);
   });
 
   it("supports referral_summaries CRUD, single & multi-row onConflict: summary_id upsert, and patient join", async () => {
@@ -221,7 +221,7 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .upsert(
         {
           summary_id: "BH/2026/DS-001",
-          patient_id: patient.id,
+          patient_id: patient!.id,
           patient_name: "Rajesh Prasad",
           summary_mode: "discharge_summary",
           status: "draft",
@@ -232,8 +232,8 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .single();
 
     expect(firstErr).toBeNull();
-    expect(first.id).toBeTruthy();
-    expect(first.status).toBe("draft");
+    expect(first!.id).toBeTruthy();
+    expect(first!.status).toBe("draft");
 
     // Re-upsert same summary_id with id: undefined -> updates in place, preserves id
     const { data: second, error: secondErr } = await supabase
@@ -242,7 +242,7 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
         {
           id: undefined,
           summary_id: "BH/2026/DS-001",
-          patient_id: patient.id,
+          patient_id: patient!.id,
           patient_name: "Rajesh Prasad",
           summary_mode: "discharge_summary",
           status: "finalized",
@@ -253,8 +253,8 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .single();
 
     expect(secondErr).toBeNull();
-    expect(second.id).toBe(first.id);
-    expect(second.status).toBe("finalized");
+    expect(second!.id).toBe(first!.id);
+    expect(second!.status).toBe("finalized");
 
     // Multi-row upsert: one existing summary_id + one new summary_id with null patient_id
     const { data: batchOut, error: batchErr } = await supabase.from("referral_summaries").upsert(
@@ -284,11 +284,11 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .order("summary_id", { ascending: true });
 
     expect(allRows).toHaveLength(2);
-    expect(allRows[0].summary_id).toBe("BH/2026/DS-001");
-    expect(allRows[0].status).toBe("archived");
-    expect(allRows[0].patients?.full_name).toBe("Rajesh Prasad");
-    expect(allRows[1].summary_id).toBe("BH/2026/RS-002");
-    expect(allRows[1].patients).toBeNull();
+    expect(allRows![0]!.summary_id).toBe("BH/2026/DS-001");
+    expect(allRows![0]!.status).toBe("archived");
+    expect(allRows![0]!.patients?.full_name).toBe("Rajesh Prasad");
+    expect(allRows![1]!.summary_id).toBe("BH/2026/RS-002");
+    expect(allRows![1]!.patients).toBeNull();
 
     // Verify user_roles composite upsert with ignoreDuplicates still works cleanly
     const { data: roleRows, error: roleErr } = await supabase
@@ -309,7 +309,7 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .single();
 
     await supabase.from("ipd_admissions").insert({
-      patient_id: patient.id,
+      patient_id: patient!.id,
       admission_status: "admitted",
       ward: "General",
       bed_number: "G-04",
@@ -330,8 +330,8 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .single();
 
     await supabase.from("pharmacy_dispenses").insert({
-      patient_id: patient.id,
-      inventory_id: inv.id,
+      patient_id: patient!.id,
+      inventory_id: inv!.id,
       medicine_name: "Amoxicillin 500mg",
       batch_number: "AMX-01",
       quantity: 10,
@@ -341,7 +341,7 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
 
     await supabase.from("referral_summaries").insert({
       summary_id: "BH/2026/DS-SYNC-1",
-      patient_id: patient.id,
+      patient_id: patient!.id,
       patient_name: "Sunita Devi",
       summary_mode: "discharge_summary",
       status: "finalized",
@@ -484,7 +484,7 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .single();
 
     await supabase.from("ipd_admissions").insert({
-      patient_id: patient.id,
+      patient_id: patient!.id,
       admission_status: "requested",
       ward: "ICU",
     });
@@ -501,8 +501,8 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .single();
 
     await supabase.from("pharmacy_dispenses").insert({
-      patient_id: patient.id,
-      inventory_id: inv.id,
+      patient_id: patient!.id,
+      inventory_id: inv!.id,
       medicine_name: "Ceftriaxone 1g",
       batch_number: "CEF-99",
       quantity: 2,
@@ -512,7 +512,7 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
 
     await supabase.from("referral_summaries").insert({
       summary_id: "BH/2026/Q-1",
-      patient_id: patient.id,
+      patient_id: patient!.id,
       patient_name: "Kiran Devi",
     });
 
@@ -569,13 +569,13 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .single();
 
     expect(refErr).toBeNull();
-    expect(upsertedRef.id).toMatch(
+    expect(upsertedRef!.id).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
     );
-    expect(upsertedRef.status).toBe("draft");
-    expect(upsertedRef.draft_snapshot).toEqual({});
-    expect(upsertedRef.created_at).toBeTruthy();
-    expect(upsertedRef.updated_at).toBeTruthy();
+    expect(upsertedRef!.status).toBe("draft");
+    expect(upsertedRef!.draft_snapshot).toEqual({});
+    expect(upsertedRef!.created_at).toBeTruthy();
+    expect(upsertedRef!.updated_at).toBeTruthy();
 
     const { data: insertedInv, error: invErr } = await supabase
       .from("pharmacy_inventory")
@@ -592,14 +592,14 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .single();
 
     expect(invErr).toBeNull();
-    expect(insertedInv.id).toMatch(
+    expect(insertedInv!.id).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
     );
-    expect(insertedInv.stock_quantity).toBe(0);
-    expect(insertedInv.reorder_level).toBe(10);
-    expect(insertedInv.unit_price).toBe(0);
-    expect(insertedInv.created_at).toBeTruthy();
-    expect(insertedInv.updated_at).toBeTruthy();
+    expect(insertedInv!.stock_quantity).toBe(0);
+    expect(insertedInv!.reorder_level).toBe(10);
+    expect(insertedInv!.unit_price).toBe(0);
+    expect(insertedInv!.created_at).toBeTruthy();
+    expect(insertedInv!.updated_at).toBeTruthy();
 
     const snapshot = JSON.parse(readLocalDbSnapshot()) as {
       tables: {
@@ -616,13 +616,13 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
     const storedRef = snapshot.tables.referral_summaries.find(
       (r) => r.summary_id === "BH/2026/UNDEF-FIRST-1",
     );
-    expect(storedRef?.id).toBe(upsertedRef.id);
+    expect(storedRef?.id).toBe(upsertedRef!.id);
     expect(storedRef?.status).toBe("draft");
 
     const storedInv = snapshot.tables.pharmacy_inventory.find(
       (r) => r.batch_number === "PAN-UNDEF-1",
     );
-    expect(storedInv?.id).toBe(insertedInv.id);
+    expect(storedInv?.id).toBe(insertedInv!.id);
     expect(storedInv?.stock_quantity).toBe(0);
     expect(storedInv?.reorder_level).toBe(10);
     expect(storedInv?.unit_price).toBe(0);
@@ -638,7 +638,7 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
     const { data: ipd } = await supabase
       .from("ipd_admissions")
       .insert({
-        patient_id: patient.id,
+        patient_id: patient!.id,
         admission_status: "admitted",
         ward: "General",
         bed_number: "G-02",
@@ -655,14 +655,14 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
         nursing_notes: undefined,
         doctor_notes: undefined,
       })
-      .eq("id", ipd.id)
+      .eq("id", ipd!.id)
       .select()
       .single();
 
     expect(updateErr).toBeNull();
-    expect(updated.ward).toBe("Private");
-    expect(updated.nursing_notes).toBe("Initial nursing note");
-    expect(updated.doctor_notes).toBe("Initial doctor note");
+    expect(updated!.ward).toBe("Private");
+    expect(updated!.nursing_notes).toBe("Initial nursing note");
+    expect(updated!.doctor_notes).toBe("Initial doctor note");
 
     const snapshot = JSON.parse(readLocalDbSnapshot()) as {
       tables: {
@@ -674,7 +674,7 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
         }>;
       };
     };
-    const persisted = snapshot.tables.ipd_admissions.find((r) => r.id === ipd.id);
+    const persisted = snapshot.tables.ipd_admissions.find((r) => r.id === ipd!.id);
     expect(persisted?.ward).toBe("Private");
     expect(persisted?.nursing_notes).toBe("Initial nursing note");
     expect(persisted?.doctor_notes).toBe("Initial doctor note");
@@ -706,7 +706,7 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .from("referral_summaries")
       .upsert(
         {
-          id: row2.id,
+          id: row2!.id,
           summary_id: "BH/2026/CONFLICT-1",
           patient_name: "Alpha Updated",
           status: "finalized",
@@ -717,20 +717,20 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .single();
 
     expect(mergeErr).toBeNull();
-    expect(merged.id).toBe(row1.id);
-    expect(merged.patient_name).toBe("Alpha Updated");
-    expect(merged.status).toBe("finalized");
+    expect(merged!.id).toBe(row1!.id);
+    expect(merged!.patient_name).toBe("Alpha Updated");
+    expect(merged!.status).toBe("finalized");
 
     const { data: afterConflictRows } = await supabase.from("referral_summaries").select("*");
     expect(afterConflictRows).toHaveLength(2);
-    expect(new Set(afterConflictRows.map((r: { id: string }) => r.id)).size).toBe(2);
+    expect(new Set(afterConflictRows!.map((r: { id: string }) => r.id)).size).toBe(2);
 
     // Null conflict key with existing row1.id must NOT fall back to payload.id and overwrite row1
     const { error: nullConflictErr } = await supabase
       .from("referral_summaries")
       .upsert(
         {
-          id: row1.id,
+          id: row1!.id,
           summary_id: null as unknown as string,
           patient_name: "Should Not Overwrite Alpha",
         },
@@ -744,10 +744,10 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
     const { data: row1Reloaded } = await supabase
       .from("referral_summaries")
       .select("*")
-      .eq("id", row1.id)
+      .eq("id", row1!.id)
       .single();
-    expect(row1Reloaded.summary_id).toBe("BH/2026/CONFLICT-1");
-    expect(row1Reloaded.patient_name).toBe("Alpha Updated");
+    expect(row1Reloaded!.summary_id).toBe("BH/2026/CONFLICT-1");
+    expect(row1Reloaded!.patient_name).toBe("Alpha Updated");
   });
 
   it("populates patients(...) join on insert().select(), update().select(), and upsert().select()", async () => {
@@ -761,7 +761,7 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .from("referral_summaries")
       .insert({
         summary_id: "BH/2026/JOIN-MUT-1",
-        patient_id: patient.id,
+        patient_id: patient!.id,
         patient_name: "Vikram Sinha",
         status: "draft",
       })
@@ -769,30 +769,30 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .single();
 
     expect(insertJoinErr).toBeNull();
-    expect(insertedRef.patients).toEqual({
+    expect(insertedRef!.patients).toEqual({
       full_name: "Vikram Sinha",
-      uhid: patient.uhid,
+      uhid: patient!.uhid,
       phone: "9844556677",
     });
 
     const { data: updatedRef, error: updateJoinErr } = await supabase
       .from("referral_summaries")
       .update({ status: "finalized" })
-      .eq("id", insertedRef.id)
+      .eq("id", insertedRef!.id)
       .select("*, patients(full_name, uhid, phone)")
       .single();
 
     expect(updateJoinErr).toBeNull();
-    expect(updatedRef.status).toBe("finalized");
-    expect(updatedRef.patients?.full_name).toBe("Vikram Sinha");
-    expect(updatedRef.patients?.uhid).toBe(patient.uhid);
+    expect(updatedRef!.status).toBe("finalized");
+    expect(updatedRef!.patients?.full_name).toBe("Vikram Sinha");
+    expect(updatedRef!.patients?.uhid).toBe(patient!.uhid);
 
     const { data: upsertedRef, error: upsertJoinErr } = await supabase
       .from("referral_summaries")
       .upsert(
         {
           summary_id: "BH/2026/JOIN-MUT-1",
-          patient_id: patient.id,
+          patient_id: patient!.id,
           patient_name: "Vikram Sinha",
           status: "archived",
         },
@@ -802,15 +802,15 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .single();
 
     expect(upsertJoinErr).toBeNull();
-    expect(upsertedRef.status).toBe("archived");
-    expect(upsertedRef.patients?.full_name).toBe("Vikram Sinha");
+    expect(upsertedRef!.status).toBe("archived");
+    expect(upsertedRef!.patients?.full_name).toBe("Vikram Sinha");
 
     // Ensure embedded patients object is NOT persisted onto stored table rows
     const snapshot = JSON.parse(readLocalDbSnapshot()) as {
       tables: { referral_summaries: Array<Record<string, unknown>> };
     };
     const stored = snapshot.tables.referral_summaries.find(
-      (r) => r.summary_id === "BH/2026/JOIN-MUT-1",
+      (r) => r["summary_id"] === "BH/2026/JOIN-MUT-1",
     );
     expect(stored && "patients" in stored).toBe(false);
   });
@@ -841,7 +841,7 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .from("pharmacy_inventory")
       .select("*")
       .gte("stock_quantity", 0);
-    expect(gteZero.map((r: { batch_number: string }) => r.batch_number).sort()).toEqual([
+    expect(gteZero!.map((r: { batch_number: string }) => r.batch_number).sort()).toEqual([
       "NUM-0",
       "NUM-1",
     ]);
@@ -850,7 +850,7 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .from("pharmacy_inventory")
       .select("*")
       .gt("stock_quantity", -1);
-    expect(gtNegOne.map((r: { batch_number: string }) => r.batch_number).sort()).toEqual([
+    expect(gtNegOne!.map((r: { batch_number: string }) => r.batch_number).sort()).toEqual([
       "NUM-0",
       "NUM-1",
     ]);
@@ -859,13 +859,13 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .from("pharmacy_inventory")
       .select("*")
       .lte("stock_quantity", 0);
-    expect(lteZero.map((r: { batch_number: string }) => r.batch_number)).toEqual(["NUM-0"]);
+    expect(lteZero!.map((r: { batch_number: string }) => r.batch_number)).toEqual(["NUM-0"]);
 
     const { data: ltTen } = await supabase
       .from("pharmacy_inventory")
       .select("*")
       .lt("stock_quantity", 10);
-    expect(ltTen.map((r: { batch_number: string }) => r.batch_number).sort()).toEqual([
+    expect(ltTen!.map((r: { batch_number: string }) => r.batch_number).sort()).toEqual([
       "NUM-0",
       "NUM-1",
     ]);
@@ -875,7 +875,7 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .from("pharmacy_inventory")
       .select("*")
       .gte("expiry_date", "2027-02-01");
-    expect(expiryRange.map((r: { batch_number: string }) => r.batch_number).sort()).toEqual([
+    expect(expiryRange!.map((r: { batch_number: string }) => r.batch_number).sort()).toEqual([
       "NUM-0",
       "NUM-1",
     ]);
@@ -1023,7 +1023,7 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .single();
 
     expect(validErr).toBeNull();
-    expect(validRef.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+    expect(validRef!.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 
     // Subsequent upsert matching existing summary_id with explicit id: null must reject and preserve existing id
     const { data: upsMatchNullData, error: upsMatchNullErr } = await supabase
@@ -1045,7 +1045,7 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
     const { data: updNullData, error: updNullErr } = await supabase
       .from("referral_summaries")
       .update({ id: null as unknown as string, patient_name: "Corrupt Update" })
-      .eq("id", validRef.id)
+      .eq("id", validRef!.id)
       .select();
 
     expect(updNullData).toBeNull();
@@ -1053,8 +1053,8 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
 
     const { data: reloadedRef } = await supabase.from("referral_summaries").select("*");
     expect(reloadedRef).toHaveLength(1);
-    expect(reloadedRef[0].id).toBe(validRef.id);
-    expect(reloadedRef[0].patient_name).toBe("Valid PK");
+    expect(reloadedRef![0]!.id).toBe(validRef!.id);
+    expect(reloadedRef![0]!.patient_name).toBe("Valid PK");
 
     const { data: invRows } = await supabase.from("pharmacy_inventory").select("*");
     expect(invRows).toHaveLength(0);
@@ -1083,8 +1083,8 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
       .from("pharmacy_dispenses")
       .insert([
         {
-          patient_id: patient.id,
-          inventory_id: inv.id,
+          patient_id: patient!.id,
+          inventory_id: inv!.id,
           medicine_name: "Metformin 500mg",
           batch_number: "MET-1",
           quantity: 5,
@@ -1097,7 +1097,7 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
     expect(arrErr).toBeNull();
     expect(Array.isArray(arrayInsertRows)).toBe(true);
     expect(arrayInsertRows).toHaveLength(1);
-    expect(arrayInsertRows[0].patients?.full_name).toBe("Array Insert Patient");
+    expect(arrayInsertRows![0]!.patients?.full_name).toBe("Array Insert Patient");
 
     const { data: singleFromArr, error: singleErr } = await supabase
       .from("pharmacy_inventory")
@@ -1113,7 +1113,7 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
 
     expect(singleErr).toBeNull();
     expect(Array.isArray(singleFromArr)).toBe(false);
-    expect(singleFromArr.batch_number).toBe("SUM-1");
+    expect(singleFromArr!.batch_number).toBe("SUM-1");
 
     const nullCountersRes = writeLocalDbSnapshot(
       JSON.stringify({ auth_users: [], counters: null, tables: {} }),

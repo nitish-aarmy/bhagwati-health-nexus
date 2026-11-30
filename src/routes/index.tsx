@@ -65,7 +65,7 @@ function Index() {
 
             <div className="mt-7 grid gap-3 sm:grid-cols-2">
               <Button asChild className="h-12 justify-between gap-3 px-4">
-                <Link to="/auth?login=patient">
+                <Link to="/auth" search={{ login: "patient" }}>
                   <span className="flex items-center gap-2">
                     <UserRound className="size-4" /> Login as Patient
                   </span>
@@ -73,7 +73,7 @@ function Index() {
                 </Link>
               </Button>
               <Button asChild variant="outline" className="h-12 justify-between gap-3 px-4">
-                <Link to="/auth?login=staff">
+                <Link to="/auth" search={{ login: "staff" }}>
                   <span className="flex items-center gap-2">
                     <Stethoscope className="size-4" /> Login as Staff
                   </span>

@@ -8,6 +8,7 @@ import {
   resetLocalDb,
   supabase,
 } from "@/integrations/supabase/client";
+import type { AppRole } from "@/lib/roles";
 import { isMobileAliasEmail, mobileAliasEmail, normalizeIndianMobile } from "@/lib/mobile";
 import {
   canLinkPatientAccounts,
@@ -51,7 +52,7 @@ async function selfSignUp(fullName: string, mobile: string): Promise<string> {
   return String(data.user!.id);
 }
 
-async function signInAsNewStaff(role: string): Promise<string> {
+async function signInAsNewStaff(role: AppRole): Promise<string> {
   const { data } = await supabase.auth.signUp({
     email: `${role}-${Math.random().toString(16).slice(2)}@bhagwati.local`,
     password: "Staff@12345",
@@ -141,7 +142,7 @@ describe("SEC-1 front-desk linking (local engine)", () => {
     const patientId = await selfSignUp("Sita Devi", "9876501234");
     const placeholder = snapshot().tables["patients"]!.find((p) => p["user_id"] === patientId)!;
     await supabase.from("appointments").insert({
-      patient_id: placeholder["id"],
+      patient_id: String(placeholder["id"]),
       scheduled_at: new Date().toISOString(),
       visit_type: "opd",
     });

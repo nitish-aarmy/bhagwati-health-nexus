@@ -4,12 +4,8 @@ import { createRoot } from "react-dom/client";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  clearSupabaseCloudOverride,
-  DB_KEY,
-  resetLocalDb,
-  supabase,
-} from "@/integrations/supabase/client";
+import { clearSupabaseCloudOverride, DB_KEY, resetLocalDb } from "@/integrations/supabase/client";
+import { looseSupabase as supabase } from "@/test/loose-supabase";
 import { printChitraInvoiceReceipt } from "@/lib/print-documents";
 import { invoicesQuery, pharmacyDispensesQuery, pharmacyInventoryQuery } from "@/lib/queries";
 import { canAccess } from "@/lib/roles";
@@ -81,21 +77,21 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
       .single();
 
     expect(createErr).toBeNull();
-    expect(created.medicine_name).toBe("Paracetamol 650mg");
-    expect(created.stock_quantity).toBe(100);
-    expect(created.reorder_level).toBe(10);
-    expect(created.gst_percent).toBe(0);
+    expect(created!.medicine_name).toBe("Paracetamol 650mg");
+    expect(created!.stock_quantity).toBe(100);
+    expect(created!.reorder_level).toBe(10);
+    expect(created!.gst_percent).toBe(0);
 
     const { data: updated, error: updateErr } = await supabase
       .from("pharmacy_inventory")
       .update({ stock_quantity: 145, unit_price: 2.75 })
-      .eq("id", created.id)
+      .eq("id", created!.id)
       .select()
       .single();
 
     expect(updateErr).toBeNull();
-    expect(updated.stock_quantity).toBe(145);
-    expect(updated.unit_price).toBe(2.75);
+    expect(updated!.stock_quantity).toBe(145);
+    expect(updated!.unit_price).toBe(2.75);
 
     const existing = [updated as PharmacyInventoryRow];
 
@@ -125,7 +121,7 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
         gst_percent: 5,
       },
       existing,
-      created.id,
+      created!.id,
     );
     expect(editSelfRes.valid).toBe(true);
 
@@ -273,7 +269,7 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
     const { data: appointment } = await supabase
       .from("appointments")
       .insert({
-        patient_id: patient.id,
+        patient_id: patient!.id,
         doctor_name: "Dr. Sushil Pandey",
         department: "General Medicine",
         diagnosis: "Acute Febrile Illness",
@@ -315,19 +311,19 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
 
     // Prescription matcher suggests active non-expired Paracetamol and ignores expired Pantoprazole
     const matches = findMatchingBatchesForPrescription(
-      appointment.prescription,
+      appointment!.prescription,
       [activeBatch as PharmacyInventoryRow, expiredBatch as PharmacyInventoryRow],
       today,
     );
-    expect(matches.map((m) => m.id)).toEqual([activeBatch.id]);
+    expect(matches.map((m) => m.id)).toEqual([activeBatch!.id]);
 
     // Guards against expired batch
     await expect(
       dispenseMedicineAndSyncInvoice({
-        patientId: patient.id,
-        inventoryId: expiredBatch.id,
+        patientId: patient!.id,
+        inventoryId: expiredBatch!.id,
         quantity: 2,
-        appointmentId: appointment.id,
+        appointmentId: appointment!.id,
         prescriptionRef: "Dr. Sushil Pandey",
       }),
     ).rejects.toThrow(/expired/i);
@@ -335,16 +331,16 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
     // Guards against quantity <= 0 and quantity > stock_quantity
     await expect(
       dispenseMedicineAndSyncInvoice({
-        patientId: patient.id,
-        inventoryId: activeBatch.id,
+        patientId: patient!.id,
+        inventoryId: activeBatch!.id,
         quantity: 0,
       }),
     ).rejects.toThrow(/greater than zero/i);
 
     await expect(
       dispenseMedicineAndSyncInvoice({
-        patientId: patient.id,
-        inventoryId: activeBatch.id,
+        patientId: patient!.id,
+        inventoryId: activeBatch!.id,
         quantity: 51,
       }),
     ).rejects.toThrow(/insufficient stock/i);
@@ -353,16 +349,16 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
     const { data: unchangedBatch } = await supabase
       .from("pharmacy_inventory")
       .select("*")
-      .eq("id", activeBatch.id)
+      .eq("id", activeBatch!.id)
       .single();
-    expect(unchangedBatch.stock_quantity).toBe(50);
+    expect(unchangedBatch!.stock_quantity).toBe(50);
 
     // Valid prescription-linked dispense
     const result = await dispenseMedicineAndSyncInvoice({
-      patientId: patient.id,
-      inventoryId: activeBatch.id,
+      patientId: patient!.id,
+      inventoryId: activeBatch!.id,
       quantity: 10,
-      appointmentId: appointment.id,
+      appointmentId: appointment!.id,
       prescriptionRef: "Dr. Sushil Pandey · TAB PARACETAMOL 650MG",
       discount: 5,
       paidAmount: 45,
@@ -371,7 +367,7 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
     });
 
     expect(result.batch.stock_quantity).toBe(40);
-    expect(result.dispense.appointment_id).toBe(appointment.id);
+    expect(result.dispense.appointment_id).toBe(appointment!.id);
     expect(result.dispense.invoice_id).toBe(result.invoice.id);
     expect(result.dispense.invoice_number).toBe(result.invoice.invoice_number);
     expect(result.invoice.invoice_number).toMatch(/^INV-\d{4}-\d{5}$/);
@@ -390,12 +386,12 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
       .select("*")
       .eq("invoice_id", result.invoice.id);
     expect(txRows).toHaveLength(1);
-    expect(txRows[0].amount).toBe(45);
-    expect(txRows[0].payment_mode).toBe("upi");
-    expect(txRows[0].balance_after).toBe(0);
+    expect(txRows![0]!.amount).toBe(45);
+    expect(txRows![0]!.payment_mode).toBe("upi");
+    expect(txRows![0]!.balance_after).toBe(0);
 
     const { data: auditRows } = await supabase.from("audit_logs").select("*");
-    const actions = auditRows.map((a: { action: string }) => a.action);
+    const actions = auditRows!.map((a: { action: string }) => a.action);
     expect(actions).toContain("pharmacy.dispensed");
     expect(actions).toContain("invoice.created");
   });
@@ -446,8 +442,8 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
     await expect(
       dispenseMedicineAndSyncInvoice(
         {
-          patientId: patient.id,
-          inventoryId: batch.id,
+          patientId: patient!.id,
+          inventoryId: batch!.id,
           quantity: 6,
           paidAmount: 120,
         },
@@ -458,9 +454,9 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
     const { data: afterInvFailBatch } = await supabase
       .from("pharmacy_inventory")
       .select("*")
-      .eq("id", batch.id)
+      .eq("id", batch!.id)
       .single();
-    expect(afterInvFailBatch.stock_quantity).toBe(30);
+    expect(afterInvFailBatch!.stock_quantity).toBe(30);
     const { data: invAfterFail1 } = await supabase.from("invoices").select("*");
     expect(invAfterFail1).toHaveLength(0);
 
@@ -493,8 +489,8 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
     await expect(
       dispenseMedicineAndSyncInvoice(
         {
-          patientId: patient.id,
-          inventoryId: batch.id,
+          patientId: patient!.id,
+          inventoryId: batch!.id,
           quantity: 5,
           paidAmount: 100,
         },
@@ -505,9 +501,9 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
     const { data: afterDispFailBatch } = await supabase
       .from("pharmacy_inventory")
       .select("*")
-      .eq("id", batch.id)
+      .eq("id", batch!.id)
       .single();
-    expect(afterDispFailBatch.stock_quantity).toBe(30);
+    expect(afterDispFailBatch!.stock_quantity).toBe(30);
     const { data: invAfterFail2 } = await supabase.from("invoices").select("*");
     expect(invAfterFail2).toHaveLength(0);
     const { data: txAfterFail2 } = await supabase.from("payment_transactions").select("*");
@@ -536,8 +532,8 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
 
     // Partial payment creates invoice with status "partial" and 1 payment_transaction
     const partialRes = await dispenseMedicineAndSyncInvoice({
-      patientId: patient.id,
-      inventoryId: batch.id,
+      patientId: patient!.id,
+      inventoryId: batch!.id,
       quantity: 2,
       paidAmount: 75,
       paymentMode: "cash",
@@ -550,12 +546,12 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
       .select("*")
       .eq("invoice_id", partialRes.invoice.id);
     expect(partialTxs).toHaveLength(1);
-    expect(partialTxs[0].balance_after).toBe(125);
+    expect(partialTxs![0]!.balance_after).toBe(125);
 
     // Unpaid dispense (paidAmount: 0) creates invoice with status "unpaid" and 0 payment_transactions
     const unpaidRes = await dispenseMedicineAndSyncInvoice({
-      patientId: patient.id,
-      inventoryId: batch.id,
+      patientId: patient!.id,
+      inventoryId: batch!.id,
       quantity: 1,
       paidAmount: 0,
       paymentMode: "cash",
@@ -584,15 +580,15 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
     );
 
     printChitraInvoiceReceipt(partialRes.invoice, {
-      full_name: patient.full_name,
-      uhid: patient.uhid,
-      phone: patient.phone,
+      full_name: patient!.full_name,
+      uhid: patient!.uhid,
+      phone: patient!.phone,
     });
     expect(printSpy).toHaveBeenCalledTimes(1);
     expect(printedHtml).toContain(partialRes.invoice.invoice_number);
     expect(printedHtml).toContain("Ceftriaxone 1g (Batch CEF-2026-B) x 2");
     expect(printedHtml).toContain("Mahesh Yadav");
-    expect(printedHtml).toContain(patient.uhid);
+    expect(printedHtml).toContain(patient!.uhid);
   });
 
   it("executes pharmacy queryOptions, enforces RBAC, and persists/hydrates via /api/local-db", async () => {
@@ -643,8 +639,8 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
       .single();
 
     await dispenseMedicineAndSyncInvoice({
-      patientId: patient.id,
-      inventoryId: batch.id,
+      patientId: patient!.id,
+      inventoryId: batch!.id,
       quantity: 5,
       prescriptionRef: "OPD Rx #77",
     });
@@ -658,9 +654,9 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
     expect(pharmacyInventoryQuery().queryKey).toEqual(["pharmacy-inventory"]);
     expect(pharmacyDispensesQuery().queryKey).toEqual(["pharmacy-dispenses"]);
     expect(invRows).toHaveLength(1);
-    expect(invRows[0].stock_quantity).toBe(35);
+    expect(invRows[0]!.stock_quantity).toBe(35);
     expect(dispRows).toHaveLength(1);
-    expect(dispRows[0].patients?.full_name).toBe("Kavita Joshi");
+    expect(dispRows[0]!.patients?.full_name).toBe("Kavita Joshi");
     expect(invoiceRows).toHaveLength(1);
 
     // Flush scheduled microtask persistence to /api/local-db
@@ -691,9 +687,9 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
       .from("pharmacy_dispenses")
       .select("*");
     expect(reloadedBatches).toHaveLength(1);
-    expect(reloadedBatches[0].stock_quantity).toBe(35);
+    expect(reloadedBatches![0]!.stock_quantity).toBe(35);
     expect(reloadedDispenses).toHaveLength(1);
-    expect(reloadedDispenses[0].batch_number).toBe("MET-DISK-1");
+    expect(reloadedDispenses![0]!.batch_number).toBe("MET-DISK-1");
 
     // RBAC matrix verification
     expect(canAccess("pharmacy", ["super_admin"])).toBe(true);
@@ -750,8 +746,8 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
     ]);
 
     const dispenseResult = await dispenseMedicineAndSyncInvoice({
-      patientId: patient.id,
-      inventoryId: validBatch.id,
+      patientId: patient!.id,
+      inventoryId: validBatch!.id,
       quantity: 4,
       prescriptionRef: "Dr. Sushil Pandey · OPD Rx",
     });
@@ -959,8 +955,8 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
 
     await expect(
       dispenseMedicineAndSyncInvoice({
-        patientId: patient.id,
-        inventoryId: badExpiryBatch.id,
+        patientId: patient!.id,
+        inventoryId: badExpiryBatch!.id,
         quantity: 1,
       }),
     ).rejects.toThrow(/expired/i);
@@ -981,8 +977,8 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
 
     await expect(
       dispenseMedicineAndSyncInvoice({
-        patientId: patient.id,
-        inventoryId: gstBatch.id,
+        patientId: patient!.id,
+        inventoryId: gstBatch!.id,
         quantity: 1,
         paidAmount: Number.POSITIVE_INFINITY,
       }),
@@ -992,14 +988,14 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
     const { data: afterRejected } = await supabase
       .from("pharmacy_inventory")
       .select("*")
-      .eq("id", gstBatch.id)
+      .eq("id", gstBatch!.id)
       .single();
-    expect(afterRejected.stock_quantity).toBe(20);
+    expect(afterRejected!.stock_quantity).toBe(20);
 
     // End-to-end GST 18% dispense with partial payment
     const gstRes = await dispenseMedicineAndSyncInvoice({
-      patientId: patient.id,
-      inventoryId: gstBatch.id,
+      patientId: patient!.id,
+      inventoryId: gstBatch!.id,
       quantity: 3,
       discount: 10,
       paidAmount: 50,
@@ -1015,8 +1011,8 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
 
     // Over-discount clamping end-to-end
     const overDiscRes = await dispenseMedicineAndSyncInvoice({
-      patientId: patient.id,
-      inventoryId: gstBatch.id,
+      patientId: patient!.id,
+      inventoryId: gstBatch!.id,
       quantity: 1,
       discount: 999,
       paidAmount: 0,
@@ -1027,8 +1023,8 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
 
     // Overpayment end-to-end clamps invoice & payment_transaction to total and returns changeDue
     const overPayRes = await dispenseMedicineAndSyncInvoice({
-      patientId: patient.id,
-      inventoryId: gstBatch.id,
+      patientId: patient!.id,
+      inventoryId: gstBatch!.id,
       quantity: 1,
       discount: 0,
       paidAmount: 200,
@@ -1042,8 +1038,8 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
       .select("*")
       .eq("invoice_id", overPayRes.invoice.id);
     expect(overPayTxs).toHaveLength(1);
-    expect(overPayTxs[0].amount).toBe(39.33);
-    expect(overPayTxs[0].balance_after).toBe(0);
+    expect(overPayTxs![0]!.amount).toBe(39.33);
+    expect(overPayTxs![0]!.balance_after).toBe(0);
   });
 
   it("rolls back invoice & stock on payment_transactions failure and prevents concurrent double-dispense races", async () => {
@@ -1095,8 +1091,8 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
     await expect(
       dispenseMedicineAndSyncInvoice(
         {
-          patientId: patient.id,
-          inventoryId: batch.id,
+          patientId: patient!.id,
+          inventoryId: batch!.id,
           quantity: 4,
           paidAmount: 60,
         },
@@ -1107,9 +1103,9 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
     const { data: afterTxFailBatch } = await supabase
       .from("pharmacy_inventory")
       .select("*")
-      .eq("id", batch.id)
+      .eq("id", batch!.id)
       .single();
-    expect(afterTxFailBatch.stock_quantity).toBe(10);
+    expect(afterTxFailBatch!.stock_quantity).toBe(10);
     const { data: invAfterTxFail } = await supabase.from("invoices").select("*");
     expect(invAfterTxFail).toHaveLength(0);
     const { data: dispAfterTxFail } = await supabase.from("pharmacy_dispenses").select("*");
@@ -1154,11 +1150,11 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
 
     const results = await Promise.allSettled([
       dispenseMedicineAndSyncInvoice(
-        { patientId: patient.id, inventoryId: batch.id, quantity: 6 },
+        { patientId: patient!.id, inventoryId: batch!.id, quantity: 6 },
         racingClient,
       ),
       dispenseMedicineAndSyncInvoice(
-        { patientId: patient.id, inventoryId: batch.id, quantity: 6 },
+        { patientId: patient!.id, inventoryId: batch!.id, quantity: 6 },
         racingClient,
       ),
     ]);
@@ -1174,10 +1170,10 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
     const { data: finalBatch } = await supabase
       .from("pharmacy_inventory")
       .select("*")
-      .eq("id", batch.id)
+      .eq("id", batch!.id)
       .single();
-    expect(finalBatch.stock_quantity).toBe(4);
-    expect(finalBatch.stock_quantity).toBeGreaterThanOrEqual(0);
+    expect(finalBatch!.stock_quantity).toBe(4);
+    expect(finalBatch!.stock_quantity).toBeGreaterThanOrEqual(0);
   });
 
   it("escapes HTML/XSS payloads in printChitraInvoiceReceipt and returns false on blocked popups", () => {
@@ -1280,8 +1276,8 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
     ]);
 
     await dispenseMedicineAndSyncInvoice({
-      patientId: patient.id,
-      inventoryId: validBatch.id,
+      patientId: patient!.id,
+      inventoryId: validBatch!.id,
       quantity: 2,
       prescriptionRef: "Dr. Rao · Rx",
     });
@@ -1384,7 +1380,7 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
       .select("*")
       .eq("batch_number", "CET-UI-99");
     expect(savedBatches).toHaveLength(1);
-    expect(savedBatches[0].gst_percent).toBe(12);
+    expect(savedBatches![0]!.gst_percent).toBe(12);
 
     // Switch to Dispense History & Chitra Bills tab and test Print Receipt + popup blocked toast
     const dispensesTab = Array.from(container.querySelectorAll('[role="tab"]')).find((el) =>

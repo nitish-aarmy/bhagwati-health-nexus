@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
+import type { Tables } from "@/integrations/supabase/types";
 import { recordAudit } from "@/lib/audit";
 import { DOCTORS, HOSPITAL_INFO, TEST_CATEGORIES } from "@/lib/data";
 import { appointmentsQuery, patientsQuery } from "@/lib/queries";
@@ -47,7 +48,11 @@ const STATUSES = [
   "no_show",
 ] as const;
 
-function printOpdPrescription(appointment: any) {
+type AppointmentWithPatient = Tables<"appointments"> & {
+  patients?: { full_name?: string | null; uhid?: string | null; phone?: string | null } | null;
+};
+
+function printOpdPrescription(appointment: AppointmentWithPatient) {
   const patientName = appointment.patients?.full_name ?? "Patient";
   const patientUhid = appointment.patients?.uhid ?? "—";
   const patientPhone = appointment.patients?.phone ?? "—";
@@ -126,7 +131,7 @@ function AppointmentsPage() {
   const [doctorName, setDoctorName] = useState(DOCTORS[0]?.name ?? "Dr. Sushil Pander");
 
   // Doctor OPD Consultation modal state (US-101)
-  const [activeConsultation, setActiveConsultation] = useState<any | null>(null);
+  const [activeConsultation, setActiveConsultation] = useState<AppointmentWithPatient | null>(null);
   const [diagnosis, setDiagnosis] = useState("");
   const [prescription, setPrescription] = useState("");
   const [clinicalNotes, setClinicalNotes] = useState("");
@@ -254,7 +259,7 @@ function AppointmentsPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  function openConsultationModal(appointment: any) {
+  function openConsultationModal(appointment: AppointmentWithPatient) {
     setActiveConsultation(appointment);
     setDiagnosis(appointment.diagnosis ?? "");
     setPrescription(appointment.prescription ?? "");

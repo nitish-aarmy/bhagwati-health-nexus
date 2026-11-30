@@ -1,16 +1,17 @@
 import { describe, it, expect, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
+import net from "node:net";
 import path from "node:path";
 
 import { isDesktopElectronRuntime } from "../bootstrap";
 
-const {
-  resolveAppOutputRoot,
-  resolveAppRuntimeRoot,
+import {
   getAvailablePort,
   hasBuiltRuntimeOutput,
-} = require("../../electron/runtime-paths.cjs");
+  resolveAppOutputRoot,
+  resolveAppRuntimeRoot,
+} from "../../electron/runtime-paths.cjs";
 
 describe("electron packaged runtime path resolution", () => {
   it("prefers the unpacked app output when the packaged install uses the resources/app layout", () => {
@@ -64,14 +65,17 @@ describe("electron packaged runtime path resolution", () => {
   it("loads Electron runtime hooks required by the packaged app shell", () => {
     const mainEntry = fs.readFileSync(path.resolve(__dirname, "../../electron/main.cjs"), "utf8");
 
-    expect(mainEntry).toContain("const { app, BrowserWindow } = require('electron')");
-    expect(mainEntry).toContain("const http = require('http')");
+    // Quote-agnostic: Prettier may switch ' to ".
+    expect(mainEntry).toMatch(/const \{ app, BrowserWindow \} = require\(["']electron["']\)/);
+    expect(mainEntry).toMatch(/const http = require\(["']http["']\)/);
   });
 
   it("prefers the packaged Nitro runtime before the dev Vite runtime for installed builds", () => {
     const mainEntry = fs.readFileSync(path.resolve(__dirname, "../../electron/main.cjs"), "utf8");
 
-    expect(mainEntry).toContain("const forceDevRuntime = process.argv.includes('--dev-runtime')");
+    expect(mainEntry).toMatch(
+      /const forceDevRuntime = process\.argv\.includes\(["']--dev-runtime["']\)/,
+    );
     expect(mainEntry).toContain("const shouldUseBuiltRuntime = hasBuiltServer && !forceDevRuntime");
     expect(mainEntry).toContain("if (shouldUseBuiltRuntime)");
   });
@@ -112,15 +116,17 @@ describe("electron packaged runtime path resolution", () => {
   it("detects Electron from the desktop user agent", () => {
     const originalUserAgent = navigator.userAgent;
     const originalTsrState = (globalThis as typeof globalThis & { $_TSR?: unknown }).$_TSR;
-    const originalElectronFlag = (window as typeof window & { electron?: { isDesktop?: boolean } })
-      .electron;
+    const originalElectronFlag = (
+      window as typeof window & { electron?: { isDesktop?: boolean } | undefined }
+    ).electron;
 
     Object.defineProperty(window.navigator, "userAgent", {
       configurable: true,
       value:
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) BhawwatiHealthNexus/1.0 Chrome/123.0.0.0 Electron/26.0.0 Safari/537.36",
     });
-    (window as typeof window & { electron?: { isDesktop?: boolean } }).electron = undefined;
+    (window as typeof window & { electron?: { isDesktop?: boolean } | undefined }).electron =
+      undefined;
 
     try {
       expect(isDesktopElectronRuntime()).toBe(true);
@@ -129,7 +135,7 @@ describe("electron packaged runtime path resolution", () => {
         configurable: true,
         value: originalUserAgent,
       });
-      (window as typeof window & { electron?: { isDesktop?: boolean } }).electron =
+      (window as typeof window & { electron?: { isDesktop?: boolean } | undefined }).electron =
         originalElectronFlag;
       (globalThis as typeof globalThis & { $_TSR?: unknown }).$_TSR = originalTsrState;
     }
@@ -137,8 +143,9 @@ describe("electron packaged runtime path resolution", () => {
 
   it("detects Electron from the preload flag when the user agent is generic", () => {
     const originalUserAgent = navigator.userAgent;
-    const originalElectronFlag = (window as typeof window & { electron?: { isDesktop?: boolean } })
-      .electron;
+    const originalElectronFlag = (
+      window as typeof window & { electron?: { isDesktop?: boolean } | undefined }
+    ).electron;
     const originalTsrState = (globalThis as typeof globalThis & { $_TSR?: unknown }).$_TSR;
 
     Object.defineProperty(window.navigator, "userAgent", {
@@ -146,7 +153,7 @@ describe("electron packaged runtime path resolution", () => {
       value:
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36",
     });
-    (window as typeof window & { electron?: { isDesktop?: boolean } }).electron = {
+    (window as typeof window & { electron?: { isDesktop?: boolean } | undefined }).electron = {
       isDesktop: true,
     };
     (globalThis as typeof globalThis & { $_TSR?: unknown }).$_TSR = { version: 1 };
@@ -158,7 +165,7 @@ describe("electron packaged runtime path resolution", () => {
         configurable: true,
         value: originalUserAgent,
       });
-      (window as typeof window & { electron?: { isDesktop?: boolean } }).electron =
+      (window as typeof window & { electron?: { isDesktop?: boolean } | undefined }).electron =
         originalElectronFlag;
       (globalThis as typeof globalThis & { $_TSR?: unknown }).$_TSR = originalTsrState;
     }
@@ -177,8 +184,8 @@ describe("electron packaged runtime path resolution", () => {
   });
 
   it("chooses a free port when the default dev port is already in use", async () => {
-    const server = await new Promise((resolve) => {
-      const instance = require("node:net").createServer();
+    const server = await new Promise<{ instance: net.Server; port: number }>((resolve) => {
+      const instance = net.createServer();
       instance.listen(0, "127.0.0.1", () => {
         const address = instance.address();
         resolve({ instance, port: typeof address === "object" && address ? address.port : 0 });
@@ -193,7 +200,7 @@ describe("electron packaged runtime path resolution", () => {
       expect(candidate).toBeGreaterThanOrEqual(occupiedPort);
     } finally {
       await new Promise((resolve, reject) => {
-        server.instance.close((error) => (error ? reject(error) : resolve(undefined)));
+        server.instance.close((error?: Error) => (error ? reject(error) : resolve(undefined)));
       });
     }
   });

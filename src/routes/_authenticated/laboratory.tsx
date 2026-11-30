@@ -40,6 +40,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { formatCurrency, recordAudit } from "@/lib/audit";
 import { DOCTORS, HOSPITAL_INFO, TEST_CATEGORIES, type TestCategory } from "@/lib/data";
 import { labOrdersQuery, patientsQuery } from "@/lib/queries";
+import type { Json, TablesUpdate } from "@/integrations/supabase/types";
+import type { LabOrderForPrint, LabResultValues } from "@/lib/print-documents";
 import { guardModuleAccess } from "@/lib/route-guards";
 
 export const Route = createFileRoute("/_authenticated/laboratory")({
@@ -55,14 +57,6 @@ const LAB_STATUSES = [
   "approved",
   "cancelled",
 ] as const;
-
-type LabResultValues = {
-  templateId?: string;
-  doctorName?: string;
-  invoiceId?: string;
-  invoiceNumber?: string;
-  parameters?: Record<string, string>;
-};
 
 function findTemplateForOrder(
   testName: string,
@@ -133,7 +127,7 @@ function summarizeParameters(
   return { summary: parts.join(" · "), hasAbnormal };
 }
 
-function printPathologyReport(order: any, template?: TestCategory) {
+function printPathologyReport(order: LabOrderForPrint, template?: TestCategory) {
   const values = (order.result_values ?? {}) as LabResultValues;
   const params = values.parameters ?? {};
   const patientName = order.patients?.full_name ?? "Walk-in Patient";
@@ -322,24 +316,24 @@ function LaboratoryPage() {
       isAbnormal,
     }: {
       id: string;
-      status?: (typeof LAB_STATUSES)[number];
-      result?: string;
-      resultValues?: LabResultValues;
-      isAbnormal?: boolean;
+      status?: (typeof LAB_STATUSES)[number] | undefined;
+      result?: string | undefined;
+      resultValues?: LabResultValues | undefined;
+      isAbnormal?: boolean | undefined;
     }) => {
-      const patch: Record<string, unknown> = {};
+      const patch: TablesUpdate<"lab_orders"> = {};
       if (status) {
-        patch.status = status;
-        if (status === "sample_collected") patch.collected_at = new Date().toISOString();
+        patch["status"] = status;
+        if (status === "sample_collected") patch["collected_at"] = new Date().toISOString();
         if (status === "approved") {
           const { data: auth } = await supabase.auth.getUser();
-          patch.approved_at = new Date().toISOString();
-          patch.approved_by = auth.user?.id ?? null;
+          patch["approved_at"] = new Date().toISOString();
+          patch["approved_by"] = auth.user?.id ?? null;
         }
       }
-      if (result !== undefined) patch.result_summary = result;
-      if (resultValues !== undefined) patch.result_values = resultValues;
-      if (isAbnormal !== undefined) patch.is_abnormal = isAbnormal;
+      if (result !== undefined) patch["result_summary"] = result;
+      if (resultValues !== undefined) patch["result_values"] = resultValues as Json;
+      if (isAbnormal !== undefined) patch["is_abnormal"] = isAbnormal;
 
       const { error } = await supabase.from("lab_orders").update(patch).eq("id", id);
       if (error) throw error;

@@ -19,6 +19,8 @@ import {
 import { isPatientOnly } from "@/lib/roles";
 
 export const Route = createFileRoute("/auth")({
+  validateSearch: (search: Record<string, unknown>): { login?: "staff" | "patient" } =>
+    search["login"] === "staff" || search["login"] === "patient" ? { login: search["login"] } : {},
   head: () => ({
     meta: [
       { title: "Staff & Patient Sign In | Bhagwati Smart Hospital ERP" },

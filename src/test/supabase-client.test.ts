@@ -4,9 +4,9 @@ import {
   configureSupabaseCloud,
   getSupabaseConnectionConfig,
   resetLocalDb,
-  supabase,
   testSupabaseConnection,
 } from "@/integrations/supabase/client";
+import { looseSupabase as supabase } from "@/test/loose-supabase";
 import { canAccess } from "@/lib/roles";
 import { findTemplateForLabOrder, isLabValueAbnormal } from "@/lib/print-documents";
 
@@ -65,13 +65,13 @@ describe("Hybrid Supabase Client & Hospital ERP Data Layer", () => {
       .order("created_at", { ascending: false });
     expect(selectError).toBeNull();
     expect(rows).toHaveLength(1);
-    expect(rows[0].full_name).toBe("Ramesh Verma");
-    expect(rows[0].status).toBe("new");
+    expect(rows![0]!.full_name).toBe("Ramesh Verma");
+    expect(rows![0]!.status).toBe("new");
 
     const { error: updateError } = await supabase
       .from("enquiries")
       .update({ status: "contacted" })
-      .eq("id", rows[0].id);
+      .eq("id", rows![0]!.id);
     expect(updateError).toBeNull();
   });
 
@@ -86,7 +86,7 @@ describe("Hybrid Supabase Client & Hospital ERP Data Layer", () => {
       .select()
       .single();
     expect(pErr).toBeNull();
-    expect(createdPatient.uhid).toMatch(/^BH-/);
+    expect(createdPatient!.uhid).toMatch(/^BH-/);
 
     const { data: searchResults, error: sErr } = await supabase
       .from("patients")
@@ -94,10 +94,10 @@ describe("Hybrid Supabase Client & Hospital ERP Data Layer", () => {
       .or("full_name.ilike.%Sita%,phone.ilike.%Sita%,uhid.ilike.%Sita%");
     expect(sErr).toBeNull();
     expect(searchResults).toHaveLength(1);
-    expect(searchResults[0].full_name).toBe("Sita Devi");
+    expect(searchResults![0]!.full_name).toBe("Sita Devi");
 
     await supabase.from("lab_orders").insert({
-      patient_id: createdPatient.id,
+      patient_id: createdPatient!.id,
       test_name: "Complete Blood Count (CBC)",
       category: "pathology",
       price: 450,
@@ -109,7 +109,7 @@ describe("Hybrid Supabase Client & Hospital ERP Data Layer", () => {
       .in("category", ["pathology", "radiology", "cardiology"]);
     expect(lErr).toBeNull();
     expect(labs).toHaveLength(1);
-    expect(labs[0].test_name).toBe("Complete Blood Count (CBC)");
+    expect(labs![0]!.test_name).toBe("Complete Blood Count (CBC)");
   });
 
   it("enforces Enquiries RBAC and supports Pathology Nexus parameter storage + Chitra Bill Flow invoice link", async () => {
@@ -126,7 +126,7 @@ describe("Hybrid Supabase Client & Hospital ERP Data Layer", () => {
     const { data: invoice } = await supabase
       .from("invoices")
       .insert({
-        patient_id: patient.id,
+        patient_id: patient!.id,
         items: [{ description: "Pathology / Lab: Complete Blood Count (CBC)", amount: 450 }],
         subtotal: 450,
         total: 450,
@@ -138,7 +138,7 @@ describe("Hybrid Supabase Client & Hospital ERP Data Layer", () => {
     const { data: labOrder, error: labErr } = await supabase
       .from("lab_orders")
       .insert({
-        patient_id: patient.id,
+        patient_id: patient!.id,
         test_name: "Complete Blood Count (CBC)",
         category: "pathology",
         price: 450,
@@ -147,8 +147,8 @@ describe("Hybrid Supabase Client & Hospital ERP Data Layer", () => {
         result_values: {
           templateId: "cbc",
           doctorName: "Dr. Sushil Pander",
-          invoiceId: invoice.id,
-          invoiceNumber: invoice.invoice_number,
+          invoiceId: invoice!.id,
+          invoiceNumber: invoice!.invoice_number,
           parameters: { hb: "9.2" },
         },
       })
@@ -156,8 +156,8 @@ describe("Hybrid Supabase Client & Hospital ERP Data Layer", () => {
       .single();
 
     expect(labErr).toBeNull();
-    expect(labOrder.is_abnormal).toBe(true);
-    expect(labOrder.result_values.invoiceNumber).toMatch(/^INV-/);
+    expect(labOrder!.is_abnormal).toBe(true);
+    expect(labOrder!.result_values!.invoiceNumber).toMatch(/^INV-/);
   });
 
   it("verifies Sprint 1 US-101 OPD consultation, US-102 multi-item Chitra Bill, and US-103 abnormal detection", async () => {
@@ -171,7 +171,7 @@ describe("Hybrid Supabase Client & Hospital ERP Data Layer", () => {
     const { data: appt } = await supabase
       .from("appointments")
       .insert({
-        patient_id: patient.id,
+        patient_id: patient!.id,
         scheduled_at: new Date().toISOString(),
         department: "General Medicine",
         doctor_name: "Dr. Sushil Pander",
@@ -189,13 +189,13 @@ describe("Hybrid Supabase Client & Hospital ERP Data Layer", () => {
         notes: "BP: 118/76 mmHg · Temp: 101.2°F",
         status: "completed",
       })
-      .eq("id", appt.id)
+      .eq("id", appt!.id)
       .select()
       .single();
 
     expect(apptErr).toBeNull();
-    expect(updatedAppt.status).toBe("completed");
-    expect(updatedAppt.diagnosis).toBe("Acute Viral Fever");
+    expect(updatedAppt!.status).toBe("completed");
+    expect(updatedAppt!.diagnosis).toBe("Acute Viral Fever");
 
     // US-102: Multi-item Chitra Bill invoice + payment ledger transaction
     const items = [
@@ -205,7 +205,7 @@ describe("Hybrid Supabase Client & Hospital ERP Data Layer", () => {
     const { data: multiInvoice, error: invErr } = await supabase
       .from("invoices")
       .insert({
-        patient_id: patient.id,
+        patient_id: patient!.id,
         items,
         subtotal: 750,
         discount: 50,
@@ -218,8 +218,8 @@ describe("Hybrid Supabase Client & Hospital ERP Data Layer", () => {
       .single();
 
     expect(invErr).toBeNull();
-    expect(multiInvoice.items).toHaveLength(2);
-    expect(multiInvoice.status).toBe("partial");
+    expect(multiInvoice!.items).toHaveLength(2);
+    expect(multiInvoice!.status).toBe("partial");
 
     // US-103: Abnormal pathology range & template detection
     const cbcTemplate = findTemplateForLabOrder("Complete Blood Count (CBC)");

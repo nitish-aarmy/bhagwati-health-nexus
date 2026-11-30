@@ -28,7 +28,7 @@ describe("patient registration", () => {
       degree: "MS",
       speciality: "GENERAL SURGERY",
       details: "CONSULTANT",
-    } as any;
+    } as unknown as Parameters<typeof doctorDisplayName>[0];
 
     expect(doctorDisplayName(doctor)).toContain("GENERAL SURGERY");
   });

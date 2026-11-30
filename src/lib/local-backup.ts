@@ -14,7 +14,7 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-function fromBase64(value: string): Uint8Array {
+function fromBase64(value: string): Uint8Array<ArrayBuffer> {
   const binary = atob(value);
   const out = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) {
@@ -23,7 +23,7 @@ function fromBase64(value: string): Uint8Array {
   return out;
 }
 
-function utf8(value: string): Uint8Array {
+function utf8(value: string): Uint8Array<ArrayBuffer> {
   return new TextEncoder().encode(value);
 }
 
@@ -43,7 +43,7 @@ function downloadText(filename: string, content: string, mime = "application/jso
   URL.revokeObjectURL(url);
 }
 
-async function deriveKey(passphrase: string, salt: Uint8Array) {
+async function deriveKey(passphrase: string, salt: Uint8Array<ArrayBuffer>) {
   const keyMaterial = await crypto.subtle.importKey("raw", utf8(passphrase), "PBKDF2", false, [
     "deriveKey",
   ]);

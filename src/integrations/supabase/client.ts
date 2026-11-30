@@ -716,15 +716,15 @@ function attachPatientRefs(table: string, rows: AnyRecord[], dbOverride?: LocalD
   const db = dbOverride ?? getDb();
   const patients = db.tables.patients;
   return rows.map((row) => {
-    const patientId = String(row.patient_id ?? "");
-    const patient = patients.find((p) => String(p.id) === patientId) ?? null;
+    const patientId = String(row["patient_id"] ?? "");
+    const patient = patients.find((p) => String(p["id"]) === patientId) ?? null;
     return {
       ...row,
       patients: patient
         ? {
-            full_name: patient.full_name,
-            uhid: patient.uhid,
-            phone: patient.phone,
+            full_name: patient["full_name"],
+            uhid: patient["uhid"],
+            phone: patient["phone"],
           }
         : null,
     };
@@ -770,10 +770,10 @@ function getUserByIdentifier(
 
   if (!user && phoneInput) {
     const linkedPatient = db.tables.patients.find(
-      (p) => normalizePhone(p.phone ?? null) === phoneInput && typeof p.user_id === "string",
+      (p) => normalizePhone(p["phone"] ?? null) === phoneInput && typeof p["user_id"] === "string",
     );
-    if (linkedPatient && typeof linkedPatient.user_id === "string") {
-      user = db.auth_users.find((u) => u.id === linkedPatient.user_id);
+    if (linkedPatient && typeof linkedPatient["user_id"] === "string") {
+      user = db.auth_users.find((u) => u.id === linkedPatient["user_id"]);
     }
   }
 
@@ -788,119 +788,119 @@ function tableDefaults(table: string, row: AnyRecord, db: LocalDb): AnyRecord {
 
   if (table === "patients") {
     return {
-      id: definedRow.id ?? randomId(),
-      uhid: definedRow.uhid ?? ensurePatientUhid(db),
-      city: definedRow.city ?? "Daltonganj",
-      created_at: definedRow.created_at ?? now,
-      updated_at: definedRow.updated_at ?? now,
+      id: definedRow["id"] ?? randomId(),
+      uhid: definedRow["uhid"] ?? ensurePatientUhid(db),
+      city: definedRow["city"] ?? "Daltonganj",
+      created_at: definedRow["created_at"] ?? now,
+      updated_at: definedRow["updated_at"] ?? now,
       ...definedRow,
     };
   }
 
   if (table === "enquiries") {
     return {
-      id: definedRow.id ?? randomId(),
-      status: definedRow.status ?? "new",
-      source: definedRow.source ?? "website",
-      created_at: definedRow.created_at ?? now,
-      updated_at: definedRow.updated_at ?? now,
+      id: definedRow["id"] ?? randomId(),
+      status: definedRow["status"] ?? "new",
+      source: definedRow["source"] ?? "website",
+      created_at: definedRow["created_at"] ?? now,
+      updated_at: definedRow["updated_at"] ?? now,
       ...definedRow,
     };
   }
 
   if (table === "invoices") {
     return {
-      id: definedRow.id ?? randomId(),
-      invoice_number: definedRow.invoice_number ?? ensureInvoiceNumber(db),
-      items: definedRow.items ?? [],
-      subtotal: definedRow.subtotal ?? 0,
-      discount: definedRow.discount ?? 0,
-      tax: definedRow.tax ?? 0,
-      total: definedRow.total ?? 0,
-      paid_amount: definedRow.paid_amount ?? 0,
-      status: definedRow.status ?? "unpaid",
-      created_at: definedRow.created_at ?? now,
-      updated_at: definedRow.updated_at ?? now,
+      id: definedRow["id"] ?? randomId(),
+      invoice_number: definedRow["invoice_number"] ?? ensureInvoiceNumber(db),
+      items: definedRow["items"] ?? [],
+      subtotal: definedRow["subtotal"] ?? 0,
+      discount: definedRow["discount"] ?? 0,
+      tax: definedRow["tax"] ?? 0,
+      total: definedRow["total"] ?? 0,
+      paid_amount: definedRow["paid_amount"] ?? 0,
+      status: definedRow["status"] ?? "unpaid",
+      created_at: definedRow["created_at"] ?? now,
+      updated_at: definedRow["updated_at"] ?? now,
       ...definedRow,
     };
   }
 
   if (table === "ipd_admissions") {
     return {
-      id: definedRow.id ?? randomId(),
-      admission_status: definedRow.admission_status ?? "requested",
-      ward: definedRow.ward ?? null,
-      bed_number: definedRow.bed_number ?? null,
-      admitted_at: definedRow.admitted_at ?? now,
-      discharged_at: definedRow.discharged_at ?? null,
-      attending_doctor: definedRow.attending_doctor ?? null,
-      notes: definedRow.notes ?? null,
-      nursing_notes: definedRow.nursing_notes ?? null,
-      doctor_notes: definedRow.doctor_notes ?? null,
-      created_at: definedRow.created_at ?? now,
-      updated_at: definedRow.updated_at ?? now,
+      id: definedRow["id"] ?? randomId(),
+      admission_status: definedRow["admission_status"] ?? "requested",
+      ward: definedRow["ward"] ?? null,
+      bed_number: definedRow["bed_number"] ?? null,
+      admitted_at: definedRow["admitted_at"] ?? now,
+      discharged_at: definedRow["discharged_at"] ?? null,
+      attending_doctor: definedRow["attending_doctor"] ?? null,
+      notes: definedRow["notes"] ?? null,
+      nursing_notes: definedRow["nursing_notes"] ?? null,
+      doctor_notes: definedRow["doctor_notes"] ?? null,
+      created_at: definedRow["created_at"] ?? now,
+      updated_at: definedRow["updated_at"] ?? now,
       ...definedRow,
     };
   }
 
   if (table === "pharmacy_inventory") {
     return {
-      id: definedRow.id ?? randomId(),
-      generic_name: definedRow.generic_name ?? null,
-      category: definedRow.category ?? null,
-      manufacturer: definedRow.manufacturer ?? null,
-      stock_quantity: definedRow.stock_quantity ?? 0,
-      reorder_level: definedRow.reorder_level ?? 10,
-      unit_price: definedRow.unit_price ?? 0,
-      gst_percent: definedRow.gst_percent ?? 0,
-      notes: definedRow.notes ?? null,
-      created_by: definedRow.created_by ?? null,
-      created_at: definedRow.created_at ?? now,
-      updated_at: definedRow.updated_at ?? now,
+      id: definedRow["id"] ?? randomId(),
+      generic_name: definedRow["generic_name"] ?? null,
+      category: definedRow["category"] ?? null,
+      manufacturer: definedRow["manufacturer"] ?? null,
+      stock_quantity: definedRow["stock_quantity"] ?? 0,
+      reorder_level: definedRow["reorder_level"] ?? 10,
+      unit_price: definedRow["unit_price"] ?? 0,
+      gst_percent: definedRow["gst_percent"] ?? 0,
+      notes: definedRow["notes"] ?? null,
+      created_by: definedRow["created_by"] ?? null,
+      created_at: definedRow["created_at"] ?? now,
+      updated_at: definedRow["updated_at"] ?? now,
       ...definedRow,
     };
   }
 
   if (table === "pharmacy_dispenses") {
     return {
-      id: definedRow.id ?? randomId(),
-      appointment_id: definedRow.appointment_id ?? null,
-      unit_price: definedRow.unit_price ?? 0,
-      total_amount: definedRow.total_amount ?? 0,
-      prescription_ref: definedRow.prescription_ref ?? null,
-      dispensed_by: definedRow.dispensed_by ?? null,
-      invoice_id: definedRow.invoice_id ?? null,
-      invoice_number: definedRow.invoice_number ?? null,
-      notes: definedRow.notes ?? null,
-      dispensed_at: definedRow.dispensed_at ?? now,
-      created_at: definedRow.created_at ?? now,
-      updated_at: definedRow.updated_at ?? now,
+      id: definedRow["id"] ?? randomId(),
+      appointment_id: definedRow["appointment_id"] ?? null,
+      unit_price: definedRow["unit_price"] ?? 0,
+      total_amount: definedRow["total_amount"] ?? 0,
+      prescription_ref: definedRow["prescription_ref"] ?? null,
+      dispensed_by: definedRow["dispensed_by"] ?? null,
+      invoice_id: definedRow["invoice_id"] ?? null,
+      invoice_number: definedRow["invoice_number"] ?? null,
+      notes: definedRow["notes"] ?? null,
+      dispensed_at: definedRow["dispensed_at"] ?? now,
+      created_at: definedRow["created_at"] ?? now,
+      updated_at: definedRow["updated_at"] ?? now,
       ...definedRow,
     };
   }
 
   if (table === "referral_summaries") {
     return {
-      id: definedRow.id ?? randomId(),
-      patient_id: definedRow.patient_id ?? null,
-      summary_mode: definedRow.summary_mode ?? "discharge_summary",
-      status: definedRow.status ?? "draft",
-      draft_snapshot: definedRow.draft_snapshot ?? {},
-      created_by: definedRow.created_by ?? null,
-      created_at: definedRow.created_at ?? now,
-      updated_at: definedRow.updated_at ?? now,
+      id: definedRow["id"] ?? randomId(),
+      patient_id: definedRow["patient_id"] ?? null,
+      summary_mode: definedRow["summary_mode"] ?? "discharge_summary",
+      status: definedRow["status"] ?? "draft",
+      draft_snapshot: definedRow["draft_snapshot"] ?? {},
+      created_by: definedRow["created_by"] ?? null,
+      created_at: definedRow["created_at"] ?? now,
+      updated_at: definedRow["updated_at"] ?? now,
       ...definedRow,
     };
   }
 
   if (table === "payment_transactions") {
     return {
-      id: definedRow.id ?? randomId(),
-      transaction_type: definedRow.transaction_type ?? "payment",
-      amount: definedRow.amount ?? 0,
-      payment_mode: definedRow.payment_mode ?? "cash",
-      balance_after: definedRow.balance_after ?? 0,
-      created_at: definedRow.created_at ?? now,
+      id: definedRow["id"] ?? randomId(),
+      transaction_type: definedRow["transaction_type"] ?? "payment",
+      amount: definedRow["amount"] ?? 0,
+      payment_mode: definedRow["payment_mode"] ?? "cash",
+      balance_after: definedRow["balance_after"] ?? 0,
+      created_at: definedRow["created_at"] ?? now,
       ...definedRow,
     };
   }
@@ -918,18 +918,18 @@ function tableDefaults(table: string, row: AnyRecord, db: LocalDb): AnyRecord {
 
   if (table === "call_logs") {
     return {
-      id: definedRow.id ?? randomId(),
-      direction: definedRow.direction ?? "outgoing",
-      duration_seconds: definedRow.duration_seconds ?? 0,
-      created_at: definedRow.created_at ?? now,
+      id: definedRow["id"] ?? randomId(),
+      direction: definedRow["direction"] ?? "outgoing",
+      duration_seconds: definedRow["duration_seconds"] ?? 0,
+      created_at: definedRow["created_at"] ?? now,
       ...definedRow,
     };
   }
 
   return {
-    id: definedRow.id ?? randomId(),
-    created_at: definedRow.created_at ?? now,
-    updated_at: definedRow.updated_at ?? now,
+    id: definedRow["id"] ?? randomId(),
+    created_at: definedRow["created_at"] ?? now,
+    updated_at: definedRow["updated_at"] ?? now,
     ...definedRow,
   };
 }
@@ -1135,7 +1135,7 @@ class LocalQueryBuilder implements PromiseLike<QueryResult<unknown>> {
 
   private executeInsert(): QueryResult<unknown> {
     for (const row of this.writePayload) {
-      if (row.id === null) {
+      if (row["id"] === null) {
         throw new Error(`null value in column "id" violates not-null constraint`);
       }
     }
@@ -1167,7 +1167,7 @@ class LocalQueryBuilder implements PromiseLike<QueryResult<unknown>> {
   }
 
   private executeUpdate(): QueryResult<unknown> {
-    if (this.updatePayload.id === null) {
+    if (this.updatePayload["id"] === null) {
       throw new Error(`null value in column "id" violates not-null constraint`);
     }
 
@@ -1184,7 +1184,7 @@ class LocalQueryBuilder implements PromiseLike<QueryResult<unknown>> {
           row[key] = value;
         }
       }
-      if ("updated_at" in row) row.updated_at = now;
+      if ("updated_at" in row) row["updated_at"] = now;
       updated.push(clone(row));
     }
 
@@ -1239,7 +1239,7 @@ class LocalQueryBuilder implements PromiseLike<QueryResult<unknown>> {
 
     const previewDb: LocalDb = { ...db, counters: { ...db.counters } };
     for (const payload of this.writePayload) {
-      if (payload.id === null) {
+      if (payload["id"] === null) {
         throw new Error(`null value in column "id" violates not-null constraint`);
       }
       if (conflictCols.length > 0) {
@@ -1261,8 +1261,8 @@ class LocalQueryBuilder implements PromiseLike<QueryResult<unknown>> {
         if (conflictCols.every((col) => payload[col] != null)) {
           existing = tableRows.find((r) => conflictCols.every((col) => r[col] === payload[col]));
         }
-      } else if (payload.id != null) {
-        existing = tableRows.find((r) => r.id === payload.id);
+      } else if (payload["id"] != null) {
+        existing = tableRows.find((r) => r["id"] === payload["id"]);
       }
 
       if (existing) {
@@ -1275,12 +1275,12 @@ class LocalQueryBuilder implements PromiseLike<QueryResult<unknown>> {
               existing[key] = value;
             }
           }
-          if ("updated_at" in existing) existing.updated_at = now;
+          if ("updated_at" in existing) existing["updated_at"] = now;
         }
         out.push(clone(existing));
       } else {
         const row = tableDefaults(String(this.table), payload, db);
-        if (row.id != null && tableRows.some((r) => r.id === row.id)) {
+        if (row["id"] != null && tableRows.some((r) => r["id"] === row["id"])) {
           throw new Error(
             `duplicate key value violates unique constraint on "${String(this.table)}".id`,
           );
@@ -1397,7 +1397,7 @@ const localSupabaseImpl = {
       const db = getDb();
       // SEC-1: the mobile typed at signup is unverified. It may only create the
       // user's own empty record; it must never attach an existing patient.
-      const phone = normalizeIndianMobile(String(input.options?.data?.mobile ?? ""));
+      const phone = normalizeIndianMobile(String(input.options?.data?.["mobile"] ?? ""));
       const exists = db.auth_users.some(
         (u) =>
           u.email.toLowerCase() === input.email.toLowerCase() ||
@@ -1421,7 +1421,7 @@ const localSupabaseImpl = {
       };
       db.auth_users.push(user);
 
-      const fullName = String(input.options?.data?.full_name ?? "").trim();
+      const fullName = String(input.options?.data?.["full_name"] ?? "").trim();
       db.tables.profiles.push({
         id: user.id,
         full_name: fullName || input.email,
@@ -1507,8 +1507,8 @@ function getActiveClient(): SupabaseClient<Database> | typeof localSupabaseImpl 
 
 // Dynamic proxy delegates to live @supabase/supabase-js client when configured,
 // or falls back to the offline local engine.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const supabase: any = new Proxy({} as SupabaseClient<Database>, {
+
+export const supabase = new Proxy({} as SupabaseClient<Database>, {
   get(_target, prop, _receiver) {
     const active = getActiveClient();
     const value = Reflect.get(active, prop, active);

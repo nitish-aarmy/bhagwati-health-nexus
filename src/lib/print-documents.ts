@@ -1,3 +1,4 @@
+import type { Tables } from "@/integrations/supabase/types";
 import { formatCurrency } from "@/lib/audit";
 import { HOSPITAL_INFO, TEST_CATEGORIES, type TestCategory } from "@/lib/data";
 
@@ -7,11 +8,11 @@ export type InvoiceLineItem = {
 };
 
 export type LabResultValues = {
-  templateId?: string;
-  doctorName?: string;
-  invoiceId?: string;
-  invoiceNumber?: string;
-  parameters?: Record<string, string>;
+  templateId?: string | undefined;
+  doctorName?: string | undefined;
+  invoiceId?: string | undefined;
+  invoiceNumber?: string | undefined;
+  parameters?: Record<string, string> | undefined;
 };
 
 export function findTemplateForLabOrder(
@@ -218,8 +219,12 @@ export function printChitraInvoiceReceipt(
   return true;
 }
 
+export type LabOrderForPrint = Tables<"lab_orders"> & {
+  patients?: { full_name?: string | null; uhid?: string | null; phone?: string | null } | null;
+};
+
 export function printPathologyReportSheet(
-  order: any,
+  order: LabOrderForPrint,
   patientFallback?: { full_name?: string; uhid?: string; phone?: string },
 ) {
   const values = (order.result_values ?? {}) as LabResultValues;
