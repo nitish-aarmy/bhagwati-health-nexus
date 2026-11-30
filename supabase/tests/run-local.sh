@@ -13,6 +13,9 @@ psql -q -d "$DB" -v ON_ERROR_STOP=1 -f supabase/tests/00_supabase_stub.sql
 for f in supabase/migrations/*.sql; do
   psql -q -d "$DB" -v ON_ERROR_STOP=1 -f "$f" >/dev/null 2>&1 || { echo "Migration failed: $f" >&2; psql -q -d "$DB" -v ON_ERROR_STOP=1 -f "$f"; exit 1; }
 done
+for h in supabase/tests/0[1-9]_*.sql; do
+  psql -q -d "$DB" -v ON_ERROR_STOP=1 -f "$h" >/dev/null
+done
 for t in supabase/tests/[1-9]*.test.sql; do
   echo "== $t"
   psql -q -d "$DB" -v ON_ERROR_STOP=1 -tA -f "$t"

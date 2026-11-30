@@ -72,7 +72,9 @@ export const MODULE_ACCESS: Record<ModuleKey, AppRole[]> = {
   followups: [...ADMIN_ROLES, ...FRONT_DESK, "nurse"],
   calls: [...ADMIN_ROLES, ...FRONT_DESK],
   administration: ADMIN_ROLES,
-  referrals: [...ADMIN_ROLES, ...CLINICAL, ...FRONT_DESK, ...FINANCE],
+  // Discharge/referral summaries are clinical documents and pull lab results:
+  // clinical staff only (SEC-5). Front desk and finance were removed.
+  referrals: [...ADMIN_ROLES, ...CLINICAL],
   portal: ["patient"],
 };
 
