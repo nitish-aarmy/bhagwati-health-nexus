@@ -17,6 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { DataRequestsAdmin } from "@/components/DataRequestsAdmin";
 import { AddLocalStaffForm, ResetLocalPasswordButton } from "@/components/LocalStaffLogins";
 import {
   configureSupabaseCloud,
@@ -463,6 +464,8 @@ function AdministrationPage() {
           </table>
         )}
       </section>
+
+      <DataRequestsAdmin />
 
       <section className="neo overflow-hidden">
         <div className="border-b border-border/60 px-4 py-3">

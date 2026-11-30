@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import { Loader2, ShieldCheck } from "lucide-react";
@@ -426,6 +426,13 @@ function AuthPage() {
                   <p className="text-xs text-muted-foreground">
                     Already a Bhagwati Hospital patient? Your past visits, reports and bills appear
                     after the front desk checks your photo ID and links your account.
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    By creating an account you confirm you have read our{" "}
+                    <Link to="/privacy" className="underline">
+                      privacy notice
+                    </Link>
+                    . You choose your consents when you complete your profile.
                   </p>
                 </form>
               </TabsContent>

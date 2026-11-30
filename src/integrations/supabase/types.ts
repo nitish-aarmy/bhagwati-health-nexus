@@ -862,6 +862,103 @@ export type Database = {
         };
         Relationships: [];
       };
+      patient_consents: {
+        Row: {
+          captured_by: string | null;
+          channel: string;
+          created_at: string;
+          granted_at: string;
+          id: string;
+          notice_version: string;
+          patient_id: string;
+          purpose: string;
+          withdrawn_at: string | null;
+          withdrawn_by: string | null;
+        };
+        Insert: {
+          captured_by?: string | null;
+          channel: string;
+          created_at?: string;
+          granted_at?: string;
+          id?: string;
+          notice_version: string;
+          patient_id: string;
+          purpose: string;
+          withdrawn_at?: string | null;
+          withdrawn_by?: string | null;
+        };
+        Update: {
+          captured_by?: string | null;
+          channel?: string;
+          created_at?: string;
+          granted_at?: string;
+          id?: string;
+          notice_version?: string;
+          patient_id?: string;
+          purpose?: string;
+          withdrawn_at?: string | null;
+          withdrawn_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "patient_consents_patient_id_fkey";
+            columns: ["patient_id"];
+            isOneToOne: false;
+            referencedRelation: "patients";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      data_subject_requests: {
+        Row: {
+          details: string | null;
+          id: string;
+          patient_id: string;
+          request_type: string;
+          requested_at: string;
+          requested_by: string | null;
+          resolution_note: string | null;
+          resolved_at: string | null;
+          resolved_by: string | null;
+          status: string;
+          updated_at: string;
+        };
+        Insert: {
+          details?: string | null;
+          id?: string;
+          patient_id: string;
+          request_type: string;
+          requested_at?: string;
+          requested_by?: string | null;
+          resolution_note?: string | null;
+          resolved_at?: string | null;
+          resolved_by?: string | null;
+          status?: string;
+          updated_at?: string;
+        };
+        Update: {
+          details?: string | null;
+          id?: string;
+          patient_id?: string;
+          request_type?: string;
+          requested_at?: string;
+          requested_by?: string | null;
+          resolution_note?: string | null;
+          resolved_at?: string | null;
+          resolved_by?: string | null;
+          status?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "data_subject_requests_patient_id_fkey";
+            columns: ["patient_id"];
+            isOneToOne: false;
+            referencedRelation: "patients";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
     };
     Views: {
       [_ in never]: never;
@@ -908,6 +1005,10 @@ export type Database = {
           _payment_mode?: string;
           _notes?: string | null;
         };
+        Returns: Json;
+      };
+      resolve_data_subject_request: {
+        Args: { _request_id: string; _status: string; _note: string };
         Returns: Json;
       };
     };

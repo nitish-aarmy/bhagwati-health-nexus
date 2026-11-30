@@ -5,7 +5,9 @@ import { Printer } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/AppShell";
+import { ConsentCheckboxes, consentPurposesFromForm } from "@/components/ConsentCheckboxes";
 import { PortalRecordLinkNotice } from "@/components/PortalRecordLinkNotice";
+import { PrivacyCenter } from "@/components/PrivacyCenter";
 import { EmptyState, StatCard } from "@/components/StatCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -22,6 +24,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { formatCurrency, recordAudit } from "@/lib/audit";
+import { assertRequiredConsents, recordConsents } from "@/lib/dpdp";
 import { printChitraInvoiceReceipt, printPathologyReportSheet } from "@/lib/print-documents";
 import { guardModuleAccess } from "@/lib/route-guards";
 
@@ -196,6 +199,8 @@ export function PortalPage() {
           .trim()
           .toLowerCase() || "other";
       if (!fullName || !phone) throw new Error("Name and mobile are required");
+      const purposes = consentPurposesFromForm(form);
+      assertRequiredConsents(purposes);
 
       const { data: inserted, error } = await supabase
         .from("patients")
@@ -216,6 +221,7 @@ export function PortalPage() {
       if (error) throw error;
 
       const insertedPatient = inserted as Pick<PatientRow, "id">;
+      await recordConsents(insertedPatient.id, purposes, "portal");
       await recordAudit({
         action: "portal.patient_profile_created",
         entity: "patients",
@@ -336,6 +342,9 @@ export function PortalPage() {
                 rows={2}
                 placeholder="Allergies, chronic conditions"
               />
+            </div>
+            <div className="sm:col-span-2">
+              <ConsentCheckboxes audience="patient" />
             </div>
             <div className="sm:col-span-2">
               <Button type="submit" disabled={register.isPending}>
@@ -596,6 +605,9 @@ export function PortalPage() {
                 </ul>
               )}
             </section>
+          </div>
+          <div className="mt-6">
+            <PrivacyCenter patientId={profile.data.id} uhid={profile.data.uhid} />
           </div>
         </>
       )}

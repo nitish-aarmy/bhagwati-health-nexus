@@ -67,6 +67,8 @@ type LocalDb = {
     referral_summaries: AnyRecord[];
     pharmacy_inventory: AnyRecord[];
     pharmacy_dispenses: AnyRecord[];
+    patient_consents: AnyRecord[];
+    data_subject_requests: AnyRecord[];
   };
 };
 
@@ -95,7 +97,59 @@ function activeBedKey(row: AnyRecord): string | null {
     .trim()
     .toLowerCase()}\u0000${bed}`;
 }
+// DPDP-1: twins of patient_consents_active_key / data_subject_requests_one_pending.
+function assertUniqueActive(
+  rows: AnyRecord[],
+  written: AnyRecord[],
+  keyOf: (row: AnyRecord) => string | null,
+  constraint: string,
+): void {
+  for (const row of written) {
+    const key = keyOf(row);
+    if (!key) continue;
+    if (rows.some((other) => other !== row && other["id"] !== row["id"] && keyOf(other) === key)) {
+      throw new LocalConstraintError(
+        `duplicate key value violates unique constraint "${constraint}"`,
+        "23505",
+      );
+    }
+  }
+}
+const activeConsentKey = (row: AnyRecord) =>
+  row["withdrawn_at"] == null
+    ? `${String(row["patient_id"])}\u0000${String(row["purpose"])}`
+    : null;
+const pendingRequestKey = (row: AnyRecord) =>
+  row["status"] === "pending"
+    ? `${String(row["patient_id"])}\u0000${String(row["request_type"])}`
+    : null;
+
+// DPDP-1: twin of the patient_consents_guard trigger — consent rows are
+// evidence; the only change allowed is a one-way withdrawal.
+function assertLocalUpdateAllowed(table: string, row: AnyRecord, payload: AnyRecord): void {
+  if (table !== "patient_consents") return;
+  const keys = Object.keys(payload).filter((k) => payload[k] !== undefined);
+  if (
+    row["withdrawn_at"] != null ||
+    payload["withdrawn_at"] == null ||
+    keys.some((k) => k !== "withdrawn_at" && k !== "withdrawn_by")
+  ) {
+    throw new LocalConstraintError(
+      "Only withdrawal (withdrawn_at) can be changed on a consent record",
+      "42501",
+    );
+  }
+}
+
 function assertLocalConstraints(table: string, rows: AnyRecord[], written: AnyRecord[]): void {
+  if (table === "patient_consents") {
+    assertUniqueActive(rows, written, activeConsentKey, "patient_consents_active_key");
+    return;
+  }
+  if (table === "data_subject_requests") {
+    assertUniqueActive(rows, written, pendingRequestKey, "data_subject_requests_one_pending");
+    return;
+  }
   if (table !== "ipd_admissions") return;
   for (const row of written) {
     const key = activeBedKey(row);
@@ -488,6 +542,8 @@ function seedDatabase(): LocalDb {
       referral_summaries: [],
       pharmacy_inventory: [],
       pharmacy_dispenses: [],
+      patient_consents: [],
+      data_subject_requests: [],
     },
   };
 }
@@ -558,6 +614,10 @@ function normalizeDb(raw: Partial<LocalDb>): LocalDb {
       referral_summaries: Array.isArray(tables.referral_summaries) ? tables.referral_summaries : [],
       pharmacy_inventory: Array.isArray(tables.pharmacy_inventory) ? tables.pharmacy_inventory : [],
       pharmacy_dispenses: Array.isArray(tables.pharmacy_dispenses) ? tables.pharmacy_dispenses : [],
+      patient_consents: Array.isArray(tables.patient_consents) ? tables.patient_consents : [],
+      data_subject_requests: Array.isArray(tables.data_subject_requests)
+        ? tables.data_subject_requests
+        : [],
     },
   };
 }
@@ -943,6 +1003,34 @@ function tableDefaults(table: string, row: AnyRecord, db: LocalDb): AnyRecord {
     };
   }
 
+  // DPDP-1: like the Postgres trigger, the engine stamps time + actor.
+  if (table === "patient_consents") {
+    return {
+      id: definedRow["id"] ?? randomId(),
+      created_at: now,
+      ...definedRow,
+      granted_at: now,
+      captured_by: db.session_user_id ?? definedRow["captured_by"] ?? null,
+      withdrawn_at: null,
+      withdrawn_by: null,
+    };
+  }
+
+  if (table === "data_subject_requests") {
+    return {
+      id: definedRow["id"] ?? randomId(),
+      details: null,
+      ...definedRow,
+      status: "pending",
+      requested_by: db.session_user_id ?? null,
+      requested_at: now,
+      resolved_by: null,
+      resolved_at: null,
+      resolution_note: null,
+      updated_at: now,
+    };
+  }
+
   if (table === "call_logs") {
     return {
       id: definedRow["id"] ?? randomId(),
@@ -1208,12 +1296,17 @@ class LocalQueryBuilder implements PromiseLike<QueryResult<unknown>> {
     for (const row of tableRows) {
       const matches = this.filters.every((predicate) => predicate(row));
       if (!matches) continue;
+      assertLocalUpdateAllowed(String(this.table), row, this.updatePayload);
       for (const [key, value] of Object.entries(this.updatePayload)) {
         if (value !== undefined) {
           row[key] = value;
         }
       }
       if ("updated_at" in row) row["updated_at"] = now;
+      if (this.table === "patient_consents") {
+        row["withdrawn_at"] = now;
+        row["withdrawn_by"] = db.session_user_id ?? null;
+      }
       touched.push(row);
       updated.push(clone(row));
     }
@@ -1238,6 +1331,12 @@ class LocalQueryBuilder implements PromiseLike<QueryResult<unknown>> {
   }
 
   private executeDelete(): QueryResult<unknown> {
+    if (this.table === "patient_consents") {
+      throw new LocalConstraintError(
+        "Consent records are evidence and cannot be deleted; withdraw instead",
+        "42501",
+      );
+    }
     const db = getDb();
     const tableRows = db.tables[this.table] ?? [];
     const remaining: AnyRecord[] = [];
@@ -2021,6 +2120,7 @@ export function localLinkPatientAccount(
     }
   }
   const otherIds = new Set(others.map((o) => o["id"]));
+  mergeLocalDpdpRows(db, otherIds, patientId, actor.id);
   db.tables.patients = db.tables.patients.filter((p) => !otherIds.has(p["id"]));
 
   patient["user_id"] = userId;
@@ -2040,4 +2140,124 @@ export function localLinkPatientAccount(
   });
   saveDb(db);
   return patientId;
+}
+
+// DPDP-1: twin of the DPDP block in public._link_patient_to_user — consent
+// evidence and open requests follow the placeholder into the real record.
+function mergeLocalDpdpRows(
+  db: LocalDb,
+  fromIds: Set<unknown>,
+  toPatientId: string,
+  actorId: string,
+): void {
+  const now = nowIso();
+  const activePurposes = new Set(
+    db.tables.patient_consents
+      .filter((c) => c["patient_id"] === toPatientId && c["withdrawn_at"] == null)
+      .map((c) => c["purpose"]),
+  );
+  for (const c of db.tables.patient_consents) {
+    if (!fromIds.has(c["patient_id"])) continue;
+    if (c["withdrawn_at"] == null && activePurposes.has(c["purpose"])) {
+      c["withdrawn_at"] = now;
+      c["withdrawn_by"] = actorId;
+    }
+    c["patient_id"] = toPatientId;
+  }
+  const pendingTypes = new Set(
+    db.tables.data_subject_requests
+      .filter((r) => r["patient_id"] === toPatientId && r["status"] === "pending")
+      .map((r) => r["request_type"]),
+  );
+  for (const r of db.tables.data_subject_requests) {
+    if (!fromIds.has(r["patient_id"])) continue;
+    if (r["status"] === "pending" && pendingTypes.has(r["request_type"])) {
+      Object.assign(r, {
+        status: "rejected",
+        resolution_note: "Duplicate after record merge",
+        resolved_at: now,
+        resolved_by: actorId,
+        updated_at: now,
+      });
+    }
+    r["patient_id"] = toPatientId;
+  }
+}
+
+const ERASURE_CLEARED_PATIENT_FIELDS = [
+  "email",
+  "alt_phone",
+  "address",
+  "emergency_contact",
+  "lead_source",
+] as const;
+
+/**
+ * DPDP-1: offline twin of public.resolve_data_subject_request(). Admin only.
+ * Completing an erasure withdraws optional consents and clears optional
+ * contact fields; clinical and billing records are retained (legal review).
+ */
+export function resolveLocalDataSubjectRequest(
+  requestId: string,
+  status: "completed" | "rejected",
+  note: string,
+): { ok: true; consentsWithdrawn: number } | { ok: false; error: string } {
+  const db = getDb();
+  const actor = getSessionUser(db);
+  if (!actor || !isLocalAdmin(db, actor.id)) {
+    return { ok: false, error: "Only an administrator can resolve data requests" };
+  }
+  if (status !== "completed" && status !== "rejected") {
+    return { ok: false, error: "Status must be completed or rejected" };
+  }
+  if (!note.trim()) return { ok: false, error: "A resolution note is required" };
+  const req = db.tables.data_subject_requests.find((r) => r["id"] === requestId);
+  if (!req) return { ok: false, error: "Request not found" };
+  if (req["status"] !== "pending")
+    return { ok: false, error: `Request is already ${req["status"]}` };
+  const now = nowIso();
+  let consentsWithdrawn = 0;
+  if (req["request_type"] === "erasure" && status === "completed") {
+    for (const c of db.tables.patient_consents) {
+      if (
+        c["patient_id"] === req["patient_id"] &&
+        c["withdrawn_at"] == null &&
+        c["purpose"] !== "treatment"
+      ) {
+        c["withdrawn_at"] = now;
+        c["withdrawn_by"] = actor.id;
+        consentsWithdrawn += 1;
+      }
+    }
+    const patient = db.tables.patients.find((p) => p["id"] === req["patient_id"]);
+    if (patient) {
+      for (const field of ERASURE_CLEARED_PATIENT_FIELDS) patient[field] = null;
+      patient["updated_at"] = now;
+    }
+  }
+  Object.assign(req, {
+    status,
+    resolution_note: note.trim(),
+    resolved_by: actor.id,
+    resolved_at: now,
+    updated_at: now,
+  });
+  const profile = db.tables.profiles.find((p) => p["id"] === actor.id);
+  db.tables.audit_logs.push({
+    id: db.counters.audit++,
+    actor_id: actor.id,
+    actor_name: (profile?.["full_name"] as string | undefined) ?? actor.email,
+    action: "data_subject_requests.update",
+    entity: "data_subject_requests",
+    entity_id: requestId,
+    metadata: {
+      values: { status: { old: "pending", new: status } },
+      request_type: req["request_type"],
+      consents_withdrawn: consentsWithdrawn,
+    },
+    ip_address: null,
+    created_at: now,
+  });
+  saveDb(db);
+  return { ok: true, consentsWithdrawn };
 }

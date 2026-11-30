@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 
 import { PageHeader } from "@/components/AppShell";
+import { ConsentCheckboxes, consentPurposesFromForm } from "@/components/ConsentCheckboxes";
 import { LinkPortalAccountDialog } from "@/components/LinkPortalAccountDialog";
 import { EmptyState } from "@/components/StatCard";
 import { Badge } from "@/components/ui/badge";
@@ -24,6 +25,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import { recordAudit } from "@/lib/audit";
+import { recordConsents } from "@/lib/dpdp";
 import { canLinkPatientAccounts } from "@/lib/patient-account-link";
 import { patientsQuery } from "@/lib/queries";
 import type { AppRole } from "@/lib/roles";
@@ -68,6 +70,18 @@ function PatientsPage() {
     },
   });
   const canLink = canLinkPatientAccounts(myRoles.data);
+  // DPDP-1: who has an active treatment consent on file.
+  const consented = useQuery({
+    queryKey: ["dpdp-treatment-consents"],
+    queryFn: async () => {
+      const { data: rows } = await supabase
+        .from("patient_consents")
+        .select("patient_id")
+        .eq("purpose", "treatment")
+        .is("withdrawn_at", null);
+      return new Set(((rows ?? []) as { patient_id: string }[]).map((r) => r.patient_id));
+    },
+  });
 
   const createPatient = useMutation({
     mutationFn: async (form: FormData) => {
@@ -75,6 +89,7 @@ function PatientsPage() {
       const parsed = patientSchema.safeParse(raw);
       if (!parsed.success) throw new Error(parsed.error.issues[0]!.message);
       const v = parsed.data;
+      const purposes = consentPurposesFromForm(form);
       const { data: inserted, error } = await supabase
         .from("patients")
         .insert({
@@ -97,12 +112,14 @@ function PatientsPage() {
         entityId: inserted.id,
         metadata: { uhid: inserted.uhid },
       });
+      if (purposes.length > 0) await recordConsents(inserted.id, purposes, "front_desk");
       return inserted as typeof inserted & { id: string; uhid: string; full_name: string };
     },
     onSuccess: (patient) => {
       toast.success(`Registered ${patient.full_name} · ${patient.uhid}`);
       setOpen(false);
       void queryClient.invalidateQueries({ queryKey: ["patients"] });
+      void queryClient.invalidateQueries({ queryKey: ["dpdp-treatment-consents"] });
     },
     onError: (error: Error) => toast.error(error.message),
   });
@@ -148,6 +165,9 @@ function PatientsPage() {
                   <Label htmlFor="address">Address</Label>
                   <Textarea id="address" name="address" rows={2} />
                 </div>
+                <div className="sm:col-span-2">
+                  <ConsentCheckboxes audience="front_desk" enforceRequired={false} />
+                </div>
               </form>
               <DialogFooter>
                 <Button type="submit" form="patient-form" disabled={createPatient.isPending}>
@@ -186,7 +206,14 @@ function PatientsPage() {
                   <h2 className="truncate font-display text-base font-semibold">{p.full_name}</h2>
                   <p className="text-xs text-muted-foreground">{p.uhid}</p>
                 </div>
-                <Badge variant="secondary">{p.gender}</Badge>
+                <div className="flex flex-col items-end gap-1">
+                  <Badge variant="secondary">{p.gender}</Badge>
+                  {consented.data && !consented.data.has(p.id) && (
+                    <Badge variant="outline" className="border-amber-400 text-amber-800">
+                      Consent pending
+                    </Badge>
+                  )}
+                </div>
               </div>
               <dl className="mt-3 space-y-1 text-xs text-muted-foreground">
                 <div className="flex justify-between gap-2">
@@ -212,6 +239,14 @@ function PatientsPage() {
                   </dd>
                 </div>
               </dl>
+              {consented.data && !consented.data.has(p.id) && (
+                <RecordConsentDialog
+                  patient={{ id: p.id, full_name: p.full_name }}
+                  onSaved={() =>
+                    void queryClient.invalidateQueries({ queryKey: ["dpdp-treatment-consents"] })
+                  }
+                />
+              )}
               {canLink && !p.user_id && (
                 <LinkPortalAccountDialog
                   patient={{ id: p.id, uhid: p.uhid, full_name: p.full_name, phone: p.phone }}
@@ -253,5 +288,63 @@ function Field({
         defaultValue={defaultValue}
       />
     </div>
+  );
+}
+
+function RecordConsentDialog({
+  patient,
+  onSaved,
+}: {
+  patient: { id: string; full_name: string };
+  onSaved: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const save = useMutation({
+    mutationFn: async (form: FormData) => {
+      const purposes = consentPurposesFromForm(form);
+      if (purposes.length === 0) throw new Error("Tick at least one purpose");
+      await recordConsents(patient.id, purposes, "front_desk");
+    },
+    onSuccess: () => {
+      toast.success("Consent recorded");
+      setOpen(false);
+      onSaved();
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button size="sm" variant="outline" className="mt-3 w-full">
+          Record consent
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Record consent · {patient.full_name}</DialogTitle>
+          <DialogDescription>
+            Time, notice version and your name are stored with each consent.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          id={`consent-form-${patient.id}`}
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate(new FormData(e.currentTarget));
+          }}
+        >
+          <ConsentCheckboxes
+            audience="front_desk"
+            enforceRequired={false}
+            idPrefix={`p-${patient.id}-`}
+          />
+        </form>
+        <DialogFooter>
+          <Button type="submit" form={`consent-form-${patient.id}`} disabled={save.isPending}>
+            Save consent
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

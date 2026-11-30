@@ -101,6 +101,11 @@ function Index() {
               body="Run follow-ups and maintain communication trail for every patient."
             />
           </section>
+          <p className="mt-6 text-center text-xs text-muted-foreground">
+            <Link to="/privacy" className="underline">
+              Privacy notice
+            </Link>
+          </p>
         </main>
       </div>
     </div>

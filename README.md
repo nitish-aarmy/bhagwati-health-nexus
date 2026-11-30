@@ -31,6 +31,10 @@ clear-text passwords are upgraded automatically on load.
 `npm run electron:build` builds a portable Windows `.exe` (Electron 45). Code signing
 is optional; see `docs/runbooks/DESKTOP_BUILD.md`.
 
+### Privacy (DPDP Act) — draft, needs legal review
+
+Patients see the privacy notice at `/privacy`. They give or withdraw consent and download their data under **Your data & privacy** in the portal, and can request erasure or correction there. Admins handle those requests in Administration. See `docs/runbooks/DPDP-1_consent_and_rights.md`.
+
 ### Patient Self Registration (Mobile)
 
 - Any new patient can create an account directly from the app using:
