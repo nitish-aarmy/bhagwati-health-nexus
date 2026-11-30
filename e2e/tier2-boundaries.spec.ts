@@ -96,7 +96,7 @@ test.describe("Tier 2: Boundary & Negative Cases (F1-F8)", () => {
       errors.assertZeroErrors();
     });
 
-    test("T2-F1-05: Reset Password flow emits demo OTP warning when SMS gateway is unconfigured", async ({
+    test("T2-F1-05: Reset Password never shows an OTP on screen (offline mode asks for an administrator)", async ({
       page,
     }) => {
       await seedCleanBaselineDb(page);
@@ -108,7 +108,8 @@ test.describe("Tier 2: Boundary & Negative Cases (F1-F8)", () => {
       await panel.getByLabel("Registered mobile number").fill(DEMO_PATIENT_CREDS.mobile);
       await panel.getByRole("button", { name: "Send OTP" }).click();
 
-      await expect(page.getByText(/Demo OTP:/i)).toBeVisible();
+      await expect(page.getByText(/ask the hospital administrator/i)).toBeVisible();
+      await expect(page.getByText(/OTP:?\s*\d{6}/i)).toHaveCount(0);
       errors.assertZeroErrors();
     });
   });

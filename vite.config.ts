@@ -9,8 +9,6 @@ import path from "node:path";
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 import type { Plugin } from "vite";
 
-import { handleSmsOtpPayload } from "./src/lib/sms-otp.ts";
-
 const LOCAL_DB_FILE = path.resolve(process.cwd(), ".data", "bhagwati-hospital-db.json");
 
 const devHospitalServerPlugin = (): Plugin => ({
@@ -62,26 +60,7 @@ const devHospitalServerPlugin = (): Plugin => ({
         }
       }
 
-      if (req.method !== "POST" || req.url !== "/api/sms/otp") {
-        return next();
-      }
-
-      const rawBody = await new Promise<string>((resolve, reject) => {
-        const chunks: Buffer[] = [];
-        req.on("data", (chunk) => {
-          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-        });
-        req.on("end", () => resolve(Buffer.concat(chunks).toString("utf-8")));
-        req.on("error", reject);
-      });
-
-      const requestBody = rawBody ? JSON.parse(rawBody) : {};
-      const response = await handleSmsOtpPayload(requestBody, process.env);
-      res.statusCode = response.status;
-      response.headers.forEach((value, key) => {
-        res.setHeader(key, value);
-      });
-      res.end(await response.text());
+      return next();
     });
   },
 });

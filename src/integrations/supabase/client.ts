@@ -780,11 +780,6 @@ function getUserByIdentifier(
   return user ?? null;
 }
 
-function generateOtp(): string {
-  const value = Math.floor(100000 + Math.random() * 900000);
-  return String(value);
-}
-
 function tableDefaults(table: string, row: AnyRecord, db: LocalDb): AnyRecord {
   const now = nowIso();
   const definedRow = Object.fromEntries(
@@ -1520,89 +1515,6 @@ export const supabase: any = new Proxy({} as SupabaseClient<Database>, {
     return typeof value === "function" ? value.bind(active) : value;
   },
 });
-
-export function requestPasswordResetOtpByMobile(mobile: string): {
-  ok: boolean;
-  error?: string;
-  otp?: string;
-} {
-  const normalized = normalizePhone(mobile);
-  if (!normalized) return { ok: false, error: "Enter a valid 10-digit mobile number" };
-
-  const db = getDb();
-  const user = getUserByIdentifier(db, normalized);
-  if (!user) return { ok: false, error: "No account found for this mobile number" };
-
-  const now = Date.now();
-  const ttlMs = 10 * 60 * 1000;
-  const otp = generateOtp();
-
-  db.tables.password_reset_otps = db.tables.password_reset_otps.filter((row) => {
-    const expiry = new Date(String(row.expires_at ?? 0)).getTime();
-    return expiry > now && !row.used;
-  });
-
-  db.tables.password_reset_otps.push({
-    id: randomId(),
-    user_id: user.id,
-    mobile: normalized,
-    otp,
-    attempts: 0,
-    used: false,
-    created_at: nowIso(),
-    expires_at: new Date(now + ttlMs).toISOString(),
-  });
-
-  saveDb(db);
-  return { ok: true, otp };
-}
-
-export function resetPasswordWithMobileOtp(input: {
-  mobile: string;
-  otp: string;
-  newPassword: string;
-}): { ok: boolean; error?: string } {
-  const normalized = normalizePhone(input.mobile);
-  if (!normalized) return { ok: false, error: "Enter a valid 10-digit mobile number" };
-
-  const nextPassword = String(input.newPassword ?? "");
-  if (nextPassword.length < 8) {
-    return { ok: false, error: "Password must be at least 8 characters" };
-  }
-
-  const db = getDb();
-  const user = getUserByIdentifier(db, normalized);
-  if (!user) return { ok: false, error: "No account found for this mobile number" };
-
-  const now = Date.now();
-  const activeOtps = db.tables.password_reset_otps.filter(
-    (row) =>
-      row.user_id === user.id &&
-      row.mobile === normalized &&
-      !row.used &&
-      new Date(String(row.expires_at ?? 0)).getTime() > now,
-  );
-
-  if (activeOtps.length === 0) {
-    return { ok: false, error: "OTP expired. Please request a new OTP" };
-  }
-
-  const match = activeOtps.find((row) => String(row.otp) === String(input.otp).trim());
-  if (!match) {
-    activeOtps.forEach((row) => {
-      const attempts = Number(row.attempts ?? 0) + 1;
-      row.attempts = attempts;
-      if (attempts >= 5) row.used = true;
-    });
-    saveDb(db);
-    return { ok: false, error: "Invalid OTP" };
-  }
-
-  user.password = nextPassword;
-  match.used = true;
-  saveDb(db);
-  return { ok: true };
-}
 
 export function readLocalDbSnapshot(): string {
   const db = getDb();

@@ -1,7 +1,7 @@
 -- Shared helpers for the SQL tests (applied by run-local.sh after migrations).
 SET client_min_messages = warning;
 CREATE SCHEMA IF NOT EXISTS tests;
-GRANT USAGE ON SCHEMA tests TO anon, authenticated;
+GRANT USAGE ON SCHEMA tests TO anon, authenticated, service_role;
 
 -- Runs _sql and asserts it fails with SQLSTATE _state.
 CREATE OR REPLACE FUNCTION tests.expect_error(_sql TEXT, _state TEXT, _label TEXT)
@@ -20,14 +20,14 @@ EXCEPTION
     END IF;
     RETURN 'ok ' || _label;
 END; $$;
-GRANT EXECUTE ON FUNCTION tests.expect_error(TEXT, TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION tests.expect_error(TEXT, TEXT, TEXT) TO anon, authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION tests.ok(_cond BOOLEAN, _label TEXT) RETURNS TEXT LANGUAGE plpgsql AS $$
 BEGIN
   IF _cond IS NOT TRUE THEN RAISE EXCEPTION 'FAIL %', _label; END IF;
   RETURN 'ok ' || _label;
 END; $$;
-GRANT EXECUTE ON FUNCTION tests.ok(BOOLEAN, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION tests.ok(BOOLEAN, TEXT) TO anon, authenticated, service_role;
 
 -- Switch the current transaction to the "authenticated" API role as _uid
 -- (mirrors what PostgREST does with a user JWT). Use inside BEGIN ... ROLLBACK.

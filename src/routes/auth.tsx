@@ -9,12 +9,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  resetPasswordWithMobileOtp,
-  requestPasswordResetOtpByMobile,
-  supabase,
-} from "@/integrations/supabase/client";
+import { supabase } from "@/integrations/supabase/client";
 import { mobileAliasEmail, normalizeIndianMobile } from "@/lib/mobile";
+import { confirmPasswordReset, requestPasswordResetOtp } from "@/lib/password-reset";
 import {
   PENDING_ACTIVATION_SIGNIN_MESSAGE,
   SIGNUP_PENDING_ACTIVATION_MESSAGE,
@@ -207,36 +204,14 @@ function AuthPage() {
     }
 
     setOtpSending(true);
-    const result = requestPasswordResetOtpByMobile(normalized);
+    // SEC-2: the server creates and sends the OTP; it is never shown here.
+    const result = await requestPasswordResetOtp(normalized);
     setOtpSending(false);
-
     if (!result.ok) {
       toast.error(result.error || "Unable to send OTP");
       return;
     }
-
-    const smsResponse = await fetch("/api/sms/otp", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mobile: normalized, otp: result.otp }),
-    });
-
-    const sms = (await smsResponse.json().catch(() => null)) as
-      | { ok?: boolean; error?: string; notConfigured?: boolean }
-      | null;
-
-    if (sms?.ok) {
-      toast.success("OTP sent successfully to your mobile");
-      return;
-    }
-
-    if (sms?.notConfigured) {
-      toast.warning(`SMS not configured. Demo OTP: ${result.otp}`);
-      return;
-    }
-
-    const reason = sms?.error || `HTTP ${smsResponse.status}`;
-    toast.error(`Failed to send SMS OTP: ${reason}. Use demo OTP: ${result.otp}`);
+    toast.success(result.message || "OTP sent if an account exists for this number");
   }
 
   async function handleResetPassword(event: React.FormEvent) {
@@ -257,7 +232,7 @@ function AuthPage() {
     }
 
     setResettingPassword(true);
-    const result = resetPasswordWithMobileOtp({
+    const result = await confirmPasswordReset({
       mobile: parsed.data.mobile,
       otp: parsed.data.otp,
       newPassword: parsed.data.newPassword,
@@ -290,7 +265,8 @@ function AuthPage() {
             pathology, billing, follow-ups and the patient portal on a single audited backend.
           </p>
           <p className="mt-2 text-xs opacity-80">
-            Separate workspaces for hospital staff and patients. One shared data spine keeps both in sync.
+            Separate workspaces for hospital staff and patients. One shared data spine keeps both in
+            sync.
           </p>
         </div>
         <p className="flex items-center gap-2 text-xs opacity-80">
@@ -303,7 +279,10 @@ function AuthPage() {
           <div className="mb-6 lg:hidden">
             <BrandMark />
           </div>
-          <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as "signin" | "signup" | "reset")}>
+          <Tabs
+            value={activeTab}
+            onValueChange={(value) => setActiveTab(value as "signin" | "signup" | "reset")}
+          >
             <TabsList className="grid w-full grid-cols-3">
               <TabsTrigger value="signin">Sign in</TabsTrigger>
               <TabsTrigger value="signup">Register</TabsTrigger>
@@ -347,17 +326,17 @@ function AuthPage() {
                     />
                   </div>
                 ) : (
-                <div className="space-y-2">
-                  <Label htmlFor="signin-email">Email</Label>
-                  <Input
-                    id="signin-email"
-                    type="email"
-                    autoComplete="email"
-                    value={signInEmail}
-                    onChange={(e) => setSignInEmail(e.target.value)}
-                    placeholder="you@bhagwatihospital.in"
-                  />
-                </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="signin-email">Email</Label>
+                    <Input
+                      id="signin-email"
+                      type="email"
+                      autoComplete="email"
+                      value={signInEmail}
+                      onChange={(e) => setSignInEmail(e.target.value)}
+                      placeholder="you@bhagwatihospital.in"
+                    />
+                  </div>
                 )}
                 <div className="space-y-2">
                   <Label htmlFor="signin-password">Password</Label>
@@ -412,8 +391,8 @@ function AuthPage() {
                   {loading && <Loader2 className="size-4 animate-spin" />} Create account
                 </Button>
                 <p className="text-xs text-muted-foreground">
-                  Patient registration is mobile-first. Staff roles continue to be controlled by
-                  the Administration module.
+                  Patient registration is mobile-first. Staff roles continue to be controlled by the
+                  Administration module.
                 </p>
                 <p className="text-xs text-muted-foreground">
                   Already a Bhagwati Hospital patient? Your past visits, reports and bills appear
@@ -437,7 +416,13 @@ function AuthPage() {
                   />
                 </div>
 
-                <Button type="button" variant="outline" className="w-full" onClick={handleSendOtp} disabled={otpSending}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  onClick={handleSendOtp}
+                  disabled={otpSending}
+                >
                   {otpSending && <Loader2 className="size-4 animate-spin" />} Send OTP
                 </Button>
 
