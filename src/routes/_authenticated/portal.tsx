@@ -5,6 +5,7 @@ import { Printer } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/AppShell";
+import { PortalRecordLinkNotice } from "@/components/PortalRecordLinkNotice";
 import { EmptyState, StatCard } from "@/components/StatCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -203,6 +204,10 @@ export function PortalPage() {
           full_name: fullName,
           phone,
           gender,
+          // Own placeholder record: front desk can later merge it into the
+          // verified hospital record (SEC-1).
+          lead_source: "Self-registered",
+          created_by: auth.user.id,
           notes: String(form.get("notes") ?? "").trim() || null,
           blood_group: String(form.get("blood_group") ?? "").trim() || null,
         })
@@ -297,7 +302,8 @@ export function PortalPage() {
         <section className="neo max-w-2xl p-5">
           <h2 className="font-display text-lg font-semibold">Complete your patient profile</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Your login exists, but your hospital patient record is not linked yet.
+            Your login exists, but no patient record is linked yet. Create your profile below, or
+            visit the front desk with a photo ID to link your existing hospital record.
           </p>
           <form
             className="mt-4 grid gap-4 sm:grid-cols-2"
@@ -340,6 +346,12 @@ export function PortalPage() {
         </section>
       ) : (
         <>
+          {profile.data.lead_source === "Self-registered" && (
+            <PortalRecordLinkNotice
+              defaultMobile={profile.data.phone}
+              onLinked={() => void queryClient.invalidateQueries()}
+            />
+          )}
           <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard label="UHID" value={profile.data.uhid} />
             <StatCard label="OPD Requests" value={opdRequests.length} />

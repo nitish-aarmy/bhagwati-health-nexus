@@ -14,6 +14,11 @@ import {
   requestPasswordResetOtpByMobile,
   supabase,
 } from "@/integrations/supabase/client";
+import { mobileAliasEmail, normalizeIndianMobile } from "@/lib/mobile";
+import {
+  PENDING_ACTIVATION_SIGNIN_MESSAGE,
+  SIGNUP_PENDING_ACTIVATION_MESSAGE,
+} from "@/lib/patient-account-link";
 import { isPatientOnly } from "@/lib/roles";
 
 export const Route = createFileRoute("/auth")({
@@ -60,12 +65,8 @@ const resetSchema = z.object({
   newPassword: z.string().min(8, "Password must be at least 8 characters").max(72),
 });
 
-function normalizeMobile(value: string): string | null {
-  const digits = value.replace(/\D/g, "");
-  if (digits.length === 10) return digits;
-  if (digits.length === 12 && digits.startsWith("91")) return digits.slice(2);
-  return null;
-}
+// Strict: 10 digits starting 6-9 (see src/lib/mobile.ts and SQL normalize_in_mobile).
+const normalizeMobile = normalizeIndianMobile;
 
 function AuthPage() {
   const navigate = useNavigate();
@@ -138,7 +139,10 @@ function AuthPage() {
     });
     setLoading(false);
     if (error) {
-      toast.error(error.message);
+      const notConfirmed = /email not confirmed/i.test(error.message ?? "");
+      toast.error(
+        notConfirmed && signInMode === "mobile" ? PENDING_ACTIVATION_SIGNIN_MESSAGE : error.message,
+      );
       return;
     }
     toast.success("Signed in securely");
@@ -168,7 +172,9 @@ function AuthPage() {
 
     setLoading(true);
     const { data, error } = await supabase.auth.signUp({
-      email: `m${normalized}@patient.local`,
+      // Mobile-alias login. The mobile is NOT verified here: the database
+      // never links it to an existing hospital record (SEC-1).
+      email: mobileAliasEmail(normalized),
       password: parsed.data.password,
       options: {
         emailRedirectTo: window.location.origin,
@@ -181,7 +187,10 @@ function AuthPage() {
       return;
     }
     if (!data.session) {
-      toast.success("Account created. Check your email to confirm before signing in.");
+      // "Confirm email" is on in Supabase Auth and this alias email cannot
+      // receive mail: the front desk activates it when linking (staff_link_patient_account).
+      toast.success(SIGNUP_PENDING_ACTIVATION_MESSAGE, { duration: 12000 });
+      setActiveTab("signin");
       return;
     }
     const { data: auth } = await supabase.auth.getUser();
@@ -407,8 +416,8 @@ function AuthPage() {
                   the Administration module.
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  If the hospital already registered your profile, use the same mobile number to
-                  link and access your existing record.
+                  Already a Bhagwati Hospital patient? Your past visits, reports and bills appear
+                  after the front desk checks your photo ID and links your account.
                 </p>
               </form>
             </TabsContent>

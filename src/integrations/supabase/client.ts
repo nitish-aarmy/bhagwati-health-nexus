@@ -5,6 +5,7 @@
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "./types";
+import { normalizeIndianMobile } from "@/lib/mobile";
 
 type AnyRecord = Record<string, unknown>;
 
@@ -1399,10 +1400,9 @@ const localSupabaseImpl = {
       options?: { data?: Record<string, unknown> };
     }) {
       const db = getDb();
-      const phone = normalizePhone(String(input.options?.data?.mobile ?? ""));
-      const existingPatient = phone
-        ? db.tables.patients.find((p) => normalizePhone(p.phone ?? null) === phone)
-        : undefined;
+      // SEC-1: the mobile typed at signup is unverified. It may only create the
+      // user's own empty record; it must never attach an existing patient.
+      const phone = normalizeIndianMobile(String(input.options?.data?.mobile ?? ""));
       const exists = db.auth_users.some(
         (u) =>
           u.email.toLowerCase() === input.email.toLowerCase() ||
@@ -1447,12 +1447,7 @@ const localSupabaseImpl = {
         created_at: nowIso(),
       });
 
-      if (existingPatient) {
-        existingPatient.user_id = user.id;
-        existingPatient.phone = existingPatient.phone ?? phone;
-        existingPatient.email = existingPatient.email ?? derivedEmail;
-        existingPatient.updated_at = nowIso();
-      } else {
+      if (phone) {
         db.tables.patients.push({
           id: randomId(),
           uhid: ensurePatientUhid(db),
@@ -1636,4 +1631,145 @@ export function resetLocalDb(): void {
   const db = seedDatabase();
   saveDb(db);
   notifyAuth("SIGNED_OUT", null);
+}
+
+// ============================================================================
+// SEC-1: verified patient-account linking (local engine twin of the SQL RPCs
+// `staff_find_patient_accounts` / `staff_link_patient_account`).
+// ============================================================================
+
+export type PatientAccountMatch = {
+  user_id: string;
+  full_name: string;
+  login: string;
+  created_at: string;
+  account_active: boolean;
+  phone_verified: boolean;
+  linked_uhids: string[];
+};
+
+const LINKING_ROLES = new Set(["super_admin", "owner", "admin", "receptionist"]);
+
+function localRolesOf(db: LocalDb, userId: string): string[] {
+  return db.tables.user_roles.filter((r) => r["user_id"] === userId).map((r) => String(r["role"]));
+}
+
+function localIsStaff(db: LocalDb, userId: string): boolean {
+  return localRolesOf(db, userId).some((r) => r !== "patient");
+}
+
+function requireLocalLinker(db: LocalDb): LocalUser {
+  const actor = getSessionUser(db);
+  if (!actor || !localRolesOf(db, actor.id).some((r) => LINKING_ROLES.has(r))) {
+    throw new Error("not allowed");
+  }
+  return actor;
+}
+
+export function localFindPatientAccounts(mobileInput: string): PatientAccountMatch[] {
+  const db = getDb();
+  requireLocalLinker(db);
+  const mobile = normalizeIndianMobile(mobileInput);
+  if (!mobile) throw new Error("enter a valid 10-digit mobile number");
+
+  return db.auth_users
+    .filter((u) => !localIsStaff(db, u.id))
+    .filter((u) => {
+      const profile = db.tables.profiles.find((p) => p["id"] === u.id);
+      return (
+        u.email.toLowerCase() === `m${mobile}@patient.local` ||
+        normalizeIndianMobile(u.phone ?? "") === mobile ||
+        normalizeIndianMobile(String(profile?.["phone"] ?? "")) === mobile
+      );
+    })
+    .map((u) => ({
+      user_id: u.id,
+      full_name: String(
+        db.tables.profiles.find((p) => p["id"] === u.id)?.["full_name"] ??
+          u.raw_user_meta_data?.["full_name"] ??
+          "",
+      ),
+      login: u.email,
+      created_at: u.created_at,
+      account_active: true,
+      phone_verified: false,
+      linked_uhids: db.tables.patients
+        .filter((p) => p["user_id"] === u.id)
+        .map((p) => String(p["uhid"] ?? "")),
+    }));
+}
+
+const PATIENT_FK_TABLES: Array<keyof LocalDb["tables"]> = [
+  "lab_orders",
+  "invoices",
+  "payment_transactions",
+  "follow_ups",
+  "call_logs",
+  "pharmacy_dispenses",
+  "referral_summaries",
+];
+
+export function localLinkPatientAccount(
+  patientId: string,
+  userId: string,
+  identityChecked: boolean,
+): string {
+  const db = getDb();
+  const actor = requireLocalLinker(db);
+  if (identityChecked !== true) {
+    throw new Error("confirm that you checked the patient's ID in person");
+  }
+  if (!db.auth_users.some((u) => u.id === userId)) throw new Error("account not found");
+  if (localIsStaff(db, userId)) {
+    throw new Error("staff accounts cannot be linked to a patient record");
+  }
+  const patient = db.tables.patients.find((p) => p["id"] === patientId);
+  if (!patient) throw new Error("patient record not found");
+  if (patient["user_id"] === userId) return patientId;
+  if (patient["user_id"]) {
+    throw new Error(
+      `patient record ${String(patient["uhid"])} is already linked to another account`,
+    );
+  }
+
+  const others = db.tables.patients.filter((p) => p["user_id"] === userId && p["id"] !== patientId);
+  for (const other of others) {
+    if (other["lead_source"] !== "Self-registered" || other["created_by"] !== userId) {
+      throw new Error(`account is already linked to patient record ${String(other["uhid"])}`);
+    }
+  }
+  for (const other of others) {
+    for (const row of db.tables.appointments)
+      if (row["patient_id"] === other["id"]) row["patient_id"] = patientId;
+    for (const row of db.tables.ipd_admissions)
+      if (row["patient_id"] === other["id"]) row["patient_id"] = patientId;
+    const busy = PATIENT_FK_TABLES.some((t) =>
+      db.tables[t].some((row) => row["patient_id"] === other["id"]),
+    );
+    if (busy) {
+      throw new Error(
+        `self-registered record ${String(other["uhid"])} already has hospital activity; merge it manually first`,
+      );
+    }
+  }
+  const otherIds = new Set(others.map((o) => o["id"]));
+  db.tables.patients = db.tables.patients.filter((p) => !otherIds.has(p["id"]));
+
+  patient["user_id"] = userId;
+  patient["updated_at"] = nowIso();
+  const auditId = db.counters.audit;
+  db.counters.audit += 1;
+  db.tables.audit_logs.push({
+    id: auditId,
+    actor_id: actor.id,
+    actor_name: actor.email,
+    action: "patient.account_linked",
+    entity: "patients",
+    entity_id: patientId,
+    metadata: { user_id: userId, method: "staff_verified", uhid: patient["uhid"] ?? null },
+    ip_address: null,
+    created_at: nowIso(),
+  });
+  saveDb(db);
+  return patientId;
 }

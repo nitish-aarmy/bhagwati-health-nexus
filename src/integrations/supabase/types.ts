@@ -876,6 +876,26 @@ export type Database = {
       };
       is_admin: { Args: { _user_id: string }; Returns: boolean };
       is_staff: { Args: { _user_id: string }; Returns: boolean };
+      normalize_in_mobile: { Args: { _raw: string }; Returns: string | null };
+      can_link_patient_accounts: { Args: { _user_id: string }; Returns: boolean };
+      staff_find_patient_accounts: {
+        Args: { p_mobile: string };
+        Returns: {
+          user_id: string;
+          full_name: string;
+          login: string;
+          created_at: string;
+          account_active: boolean;
+          phone_verified: boolean;
+          linked_uhids: string[];
+        }[];
+      };
+      staff_link_patient_account: {
+        Args: { p_patient_id: string; p_user_id: string; p_identity_checked: boolean };
+        Returns: string;
+      };
+      staff_unlink_patient_account: { Args: { p_patient_id: string }; Returns: undefined };
+      claim_my_patient_record: { Args: { p_uhid?: string | null }; Returns: string };
     };
     Enums: {
       app_role:

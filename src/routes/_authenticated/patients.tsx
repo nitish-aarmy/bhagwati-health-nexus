@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 
 import { PageHeader } from "@/components/AppShell";
+import { LinkPortalAccountDialog } from "@/components/LinkPortalAccountDialog";
 import { EmptyState } from "@/components/StatCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,7 +24,9 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import { recordAudit } from "@/lib/audit";
+import { canLinkPatientAccounts } from "@/lib/patient-account-link";
 import { patientsQuery } from "@/lib/queries";
+import type { AppRole } from "@/lib/roles";
 import { guardModuleAccess } from "@/lib/route-guards";
 
 export const Route = createFileRoute("/_authenticated/patients")({
@@ -52,6 +55,19 @@ function PatientsPage() {
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
   const { data, isLoading } = useQuery(patientsQuery(search));
+  const myRoles = useQuery({
+    queryKey: ["my-roles"],
+    queryFn: async () => {
+      const { data: auth } = await supabase.auth.getUser();
+      if (!auth.user) return [] as AppRole[];
+      const { data: rows } = await supabase
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", auth.user.id);
+      return ((rows ?? []) as { role: AppRole }[]).map((r) => r.role);
+    },
+  });
+  const canLink = canLinkPatientAccounts(myRoles.data);
 
   const createPatient = useMutation({
     mutationFn: async (form: FormData) => {
@@ -182,7 +198,19 @@ function PatientsPage() {
                   <dt>Lead source</dt>
                   <dd className="font-medium text-foreground">{p.lead_source || "—"}</dd>
                 </div>
+                <div className="flex justify-between gap-2">
+                  <dt>Portal</dt>
+                  <dd className="font-medium text-foreground">
+                    {p.user_id ? "Linked" : "Not linked"}
+                  </dd>
+                </div>
               </dl>
+              {canLink && !p.user_id && (
+                <LinkPortalAccountDialog
+                  patient={{ id: p.id, uhid: p.uhid, full_name: p.full_name, phone: p.phone }}
+                  onLinked={() => void queryClient.invalidateQueries({ queryKey: ["patients"] })}
+                />
+              )}
             </article>
           ))}
         </div>
