@@ -6,13 +6,22 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "./types";
 import { normalizeIndianMobile } from "@/lib/mobile";
+import {
+  adminPasswordProblems,
+  hashPassword,
+  isPasswordHash,
+  verifyPassword,
+} from "@/lib/local-password";
 
 type AnyRecord = Record<string, unknown>;
 
 type LocalUser = {
   id: string;
   email: string;
-  password: string;
+  // SEC-6: PBKDF2 hash (src/lib/local-password.ts). `password` is only read to
+  // migrate databases written before hashing existed and is deleted on upgrade.
+  password_hash?: string;
+  password?: string;
   phone?: string | null;
   raw_user_meta_data?: Record<string, unknown>;
   created_at: string;
@@ -408,91 +417,18 @@ export async function syncLocalDbToSupabaseCloud(): Promise<{
 // Local Offline Fallback Engine (100% PostgREST-compatible)
 // ============================================================================
 
+// SEC-6: a fresh offline database has NO accounts. There is no built-in admin
+// password: the first person to open the app creates the administrator on the
+// first-run screen (createInitialLocalAdmin), and patients self-register.
 function seedDatabase(): LocalDb {
-  const now = nowIso();
-  const adminId = randomId();
-  const patientId = randomId();
-
-  const db: LocalDb = {
-    auth_users: [
-      {
-        id: adminId,
-        email: "admin@bhagwati.local",
-        password: "Admin@12345",
-        raw_user_meta_data: { full_name: "Bhagwati Admin" },
-        created_at: now,
-      },
-      {
-        id: patientId,
-        email: "patient@bhagwati.local",
-        password: "Patient@12345",
-        phone: "9999999902",
-        raw_user_meta_data: { full_name: "Demo Patient" },
-        created_at: now,
-      },
-    ],
+  return {
+    auth_users: [],
     session_user_id: null,
     counters: { uhid: 1001, invoice: 1, audit: 1 },
     tables: {
-      profiles: [
-        {
-          id: adminId,
-          full_name: "Bhagwati Admin",
-          employee_code: "ADM-001",
-          department: "Administration",
-          designation: "System Administrator",
-          phone: "+919999999901",
-          avatar_url: null,
-          is_active: true,
-          created_at: now,
-          updated_at: now,
-        },
-        {
-          id: patientId,
-          full_name: "Demo Patient",
-          employee_code: null,
-          department: null,
-          designation: null,
-          phone: "+919999999902",
-          avatar_url: null,
-          is_active: true,
-          created_at: now,
-          updated_at: now,
-        },
-      ],
-      user_roles: [
-        { id: randomId(), user_id: adminId, role: "super_admin", created_at: now },
-        { id: randomId(), user_id: adminId, role: "admin", created_at: now },
-        { id: randomId(), user_id: patientId, role: "patient", created_at: now },
-      ],
-      patients: [
-        {
-          id: randomId(),
-          uhid: "BH-26-001001",
-          user_id: patientId,
-          full_name: "Demo Patient",
-          age: 31,
-          date_of_birth: null,
-          gender: "female",
-          phone: "+919999999902",
-          alt_phone: null,
-          email: "patient@bhagwati.local",
-          address: "Daltonganj",
-          city: "Daltonganj",
-          blood_group: "B+",
-          allergies: null,
-          chronic_conditions: null,
-          lead_source: "Walk-in",
-          referring_doctor: null,
-          insurance_provider: null,
-          insurance_number: null,
-          emergency_contact: null,
-          notes: null,
-          created_by: adminId,
-          created_at: now,
-          updated_at: now,
-        },
-      ],
+      profiles: [],
+      user_roles: [],
+      patients: [],
       appointments: [],
       ipd_admissions: [],
       lab_orders: [],
@@ -508,8 +444,6 @@ function seedDatabase(): LocalDb {
       pharmacy_dispenses: [],
     },
   };
-
-  return db;
 }
 
 function getDb(): LocalDb {
@@ -538,13 +472,6 @@ function normalizeDb(raw: Partial<LocalDb>): LocalDb {
   const now = nowIso();
   const tables = raw.tables ?? ({} as Partial<LocalDb["tables"]>);
   const authUsers = Array.isArray(raw.auth_users) ? raw.auth_users : [];
-
-  // Heal historical Admin212345 seed password typo to documented Admin@12345
-  for (const user of authUsers) {
-    if (user.email === "admin@bhagwati.local" && user.password === "Admin212345") {
-      user.password = "Admin@12345";
-    }
-  }
 
   return {
     auth_users: authUsers,
@@ -590,7 +517,7 @@ function normalizeDb(raw: Partial<LocalDb>): LocalDb {
 }
 
 let _serverSyncScheduled = false;
-let _hydratedFromServer = false;
+let _hydratePromise: Promise<boolean> | null = null;
 let _pendingSerializedDb: string | null = null;
 
 function scheduleServerDiskPersistence(serializedDb: string) {
@@ -616,10 +543,21 @@ function scheduleServerDiskPersistence(serializedDb: string) {
   });
 }
 
-export async function hydrateLocalDbFromServerDisk(): Promise<boolean> {
-  if (!isBrowser() || _hydratedFromServer) return false;
-  if (typeof navigator !== "undefined" && /jsdom/i.test(navigator.userAgent)) return false;
-  _hydratedFromServer = true;
+// Shared promise: every caller (auth hook, first-run check) waits for the same
+// disk read instead of the second caller seeing a half-hydrated database.
+export function hydrateLocalDbFromServerDisk(): Promise<boolean> {
+  if (!isBrowser()) return Promise.resolve(false);
+  if (typeof navigator !== "undefined" && /jsdom/i.test(navigator.userAgent)) {
+    return Promise.resolve(false);
+  }
+  _hydratePromise ??= hydrateOnce().then(async (hydrated) => {
+    await migrateLegacyLocalPasswords();
+    return hydrated;
+  });
+  return _hydratePromise;
+}
+
+async function hydrateOnce(): Promise<boolean> {
   try {
     const response = await fetch("/api/local-db", {
       method: "GET",
@@ -1413,11 +1351,7 @@ const localSupabaseImpl = {
         };
       }
 
-      const validPassword =
-        user.password === credentials.password ||
-        (user.email === "admin@bhagwati.local" &&
-          (credentials.password === "Admin@12345" || credentials.password === "Admin212345"));
-
+      const validPassword = await checkLocalPassword(user, credentials.password);
       if (!validPassword) {
         return {
           data: { user: null, session: null },
@@ -1425,9 +1359,19 @@ const localSupabaseImpl = {
         };
       }
 
-      db.session_user_id = user.id;
-      saveDb(db);
-      const session = toSession(user);
+      // Re-read after the async hash check so concurrent writes are not lost.
+      const fresh = getDb();
+      const signedIn = fresh.auth_users.find((u) => u.id === user.id);
+      if (!signedIn) {
+        return { data: { user: null, session: null }, error: { message: "Invalid password" } };
+      }
+      if (!signedIn.password_hash) {
+        signedIn.password_hash = await hashPassword(credentials.password);
+      }
+      delete signedIn.password;
+      fresh.session_user_id = signedIn.id;
+      saveDb(fresh);
+      const session = toSession(signedIn);
       notifyAuth("SIGNED_IN", session);
       return { data: { user: session?.user ?? null, session }, error: null };
     },
@@ -1437,6 +1381,7 @@ const localSupabaseImpl = {
       password: string;
       options?: { data?: Record<string, unknown> };
     }) {
+      const passwordHash = await hashPassword(input.password);
       const db = getDb();
       // SEC-1: the mobile typed at signup is unverified. It may only create the
       // user's own empty record; it must never attach an existing patient.
@@ -1457,7 +1402,7 @@ const localSupabaseImpl = {
       const user: LocalUser = {
         id: randomId(),
         email: derivedEmail,
-        password: input.password,
+        password_hash: passwordHash,
         phone,
         raw_user_meta_data: input.options?.data ?? {},
         created_at: nowIso(),
@@ -1573,6 +1518,7 @@ export function writeLocalDbSnapshot(snapshot: string): { ok: boolean; error?: s
 
     const db = normalizeDb(parsed as Partial<LocalDb>);
     saveDb(db);
+    void migrateLegacyLocalPasswords();
     const user = getSessionUser(db);
     notifyAuth("SIGNED_IN", toSession(user));
     return { ok: true };
@@ -1580,6 +1526,145 @@ export function writeLocalDbSnapshot(snapshot: string): { ok: boolean; error?: s
     const message = error instanceof Error ? error.message : "Unable to import backup";
     return { ok: false, error: message };
   }
+}
+
+// ============================================================================
+// SEC-6: hashed offline passwords + first-run administrator setup
+// ============================================================================
+
+function timingSafeStringEqual(a: string, b: string): boolean {
+  const ea = new TextEncoder().encode(a);
+  const eb = new TextEncoder().encode(b);
+  let diff = ea.length ^ eb.length;
+  for (let i = 0; i < Math.max(ea.length, eb.length); i += 1) {
+    diff |= (ea[i] ?? 0) ^ (eb[i] ?? 0);
+  }
+  return diff === 0;
+}
+
+async function checkLocalPassword(user: LocalUser, password: string): Promise<boolean> {
+  if (isPasswordHash(user.password_hash)) return verifyPassword(password, user.password_hash);
+  // Legacy clear-text record from before SEC-6: accept once, then it is hashed.
+  if (typeof user.password === "string" && user.password.length > 0) {
+    return timingSafeStringEqual(user.password, password);
+  }
+  return false;
+}
+
+/** Replaces any clear-text passwords left by older builds with PBKDF2 hashes. */
+export async function migrateLegacyLocalPasswords(): Promise<number> {
+  if (!isBrowser()) return 0;
+  const pending = getDb().auth_users.filter((u) => typeof u.password === "string");
+  if (pending.length === 0) return 0;
+  const hashes = new Map<string, string | null>();
+  for (const user of pending) {
+    const plain = user.password ?? "";
+    hashes.set(
+      user.id,
+      isPasswordHash(user.password_hash)
+        ? user.password_hash
+        : plain
+          ? await hashPassword(plain)
+          : null,
+    );
+  }
+  const db = getDb();
+  let migrated = 0;
+  for (const user of db.auth_users) {
+    if (typeof user.password !== "string" || !hashes.has(user.id)) continue;
+    const hash = hashes.get(user.id);
+    if (hash) user.password_hash = hash;
+    delete user.password;
+    migrated += 1;
+  }
+  if (migrated > 0) saveDb(db);
+  return migrated;
+}
+
+const ADMIN_ROLES = new Set(["super_admin", "admin"]);
+
+/** True when the offline database has no administrator yet (first run). */
+export function localNeedsInitialAdmin(): boolean {
+  if (getActiveClient() !== localSupabaseImpl) return false;
+  const db = getDb();
+  return !db.tables.user_roles.some(
+    (r) => ADMIN_ROLES.has(String(r["role"])) && db.auth_users.some((u) => u.id === r["user_id"]),
+  );
+}
+
+export type InitialAdminInput = { fullName: string; email: string; password: string };
+
+/**
+ * First-run setup for offline mode: creates the one administrator account.
+ * Refuses once any administrator exists, so it cannot be used to add or take
+ * over admins later (use Administration for staff accounts).
+ */
+export async function createInitialLocalAdmin(
+  input: InitialAdminInput,
+): Promise<{ ok: true; userId: string } | { ok: false; error: string }> {
+  if (getActiveClient() !== localSupabaseImpl) {
+    return { ok: false, error: "First-run setup is only for offline mode" };
+  }
+  const fullName = input.fullName.trim();
+  const email = input.email.trim().toLowerCase();
+  if (fullName.length < 2) return { ok: false, error: "Enter the administrator's full name" };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: "Enter a valid email" };
+  const problems = adminPasswordProblems(input.password);
+  if (problems.length > 0) {
+    return { ok: false, error: `Password needs ${problems.join(", ")}` };
+  }
+  if (!localNeedsInitialAdmin()) {
+    return { ok: false, error: "An administrator already exists. Sign in instead." };
+  }
+
+  const passwordHash = await hashPassword(input.password);
+  const db = getDb();
+  // Re-check after the async hash: two tabs must not both create an admin.
+  const stillEmpty = !db.tables.user_roles.some((r) => ADMIN_ROLES.has(String(r["role"])));
+  if (!stillEmpty) return { ok: false, error: "An administrator already exists. Sign in instead." };
+  if (db.auth_users.some((u) => u.email.toLowerCase() === email)) {
+    return { ok: false, error: "That email is already used by another account" };
+  }
+
+  const now = nowIso();
+  const user: LocalUser = {
+    id: randomId(),
+    email,
+    password_hash: passwordHash,
+    raw_user_meta_data: { full_name: fullName },
+    created_at: now,
+  };
+  db.auth_users.push(user);
+  db.tables.profiles.push({
+    id: user.id,
+    full_name: fullName,
+    employee_code: "ADM-001",
+    department: "Administration",
+    designation: "System Administrator",
+    phone: null,
+    avatar_url: null,
+    is_active: true,
+    created_at: now,
+    updated_at: now,
+  });
+  for (const role of ["super_admin", "admin"]) {
+    db.tables.user_roles.push({ id: randomId(), user_id: user.id, role, created_at: now });
+  }
+  db.tables.audit_logs.push({
+    id: db.counters.audit++,
+    actor_id: user.id,
+    actor_name: fullName,
+    action: "auth.initial_admin_created",
+    entity: "auth_users",
+    entity_id: user.id,
+    metadata: { email },
+    ip_address: null,
+    created_at: now,
+  });
+  db.session_user_id = user.id;
+  saveDb(db);
+  notifyAuth("SIGNED_IN", toSession(user));
+  return { ok: true, userId: user.id };
 }
 
 export function resetLocalDb(): void {

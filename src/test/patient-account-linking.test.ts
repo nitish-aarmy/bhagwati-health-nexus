@@ -1,3 +1,4 @@
+import { resetLocalDbWithDemoAccounts } from "@/test/demo-accounts";
 // SEC-1: signup must never attach an existing hospital record; linking only
 // via front-desk ID check (or SMS-OTP claim in cloud mode).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -91,7 +92,7 @@ describe("normalizeIndianMobile (mirror of SQL normalize_in_mobile)", () => {
 describe("SEC-1 signup never links an existing patient (local engine)", () => {
   beforeEach(() => {
     clearSupabaseCloudOverride();
-    resetLocalDb();
+    resetLocalDbWithDemoAccounts();
   });
 
   it("signup with a victim's mobile creates a separate empty record", async () => {
@@ -126,7 +127,7 @@ describe("SEC-1 signup never links an existing patient (local engine)", () => {
 describe("SEC-1 front-desk linking (local engine)", () => {
   beforeEach(() => {
     clearSupabaseCloudOverride();
-    resetLocalDb();
+    resetLocalDbWithDemoAccounts();
   });
 
   it("only admin roles and receptionist may link", () => {

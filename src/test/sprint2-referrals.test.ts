@@ -1,3 +1,4 @@
+import { resetLocalDbWithDemoAccounts } from "@/test/demo-accounts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -77,8 +78,8 @@ describe("Sprint 2 M4: Referrals DB Sync (R3) & IPD Handoff Receiver", () => {
   beforeEach(() => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     clearSupabaseCloudOverride();
-    resetLocalDb();
     window.localStorage.clear();
+    resetLocalDbWithDemoAccounts();
     setMockUserAgent(ORIGINAL_USER_AGENT);
   });
 
@@ -97,8 +98,8 @@ describe("Sprint 2 M4: Referrals DB Sync (R3) & IPD Handoff Receiver", () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     clearSupabaseCloudOverride();
-    resetLocalDb();
     window.localStorage.clear();
+    resetLocalDbWithDemoAccounts();
   });
 
   async function mountReferralsAt(initialUrl: string) {

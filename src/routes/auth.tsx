@@ -9,7 +9,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { supabase } from "@/integrations/supabase/client";
+import { FirstRunAdminSetup } from "@/components/FirstRunAdminSetup";
+import {
+  hydrateLocalDbFromServerDisk,
+  localNeedsInitialAdmin,
+  supabase,
+} from "@/integrations/supabase/client";
 import { mobileAliasEmail, normalizeIndianMobile } from "@/lib/mobile";
 import { confirmPasswordReset, requestPasswordResetOtp } from "@/lib/password-reset";
 import {
@@ -83,6 +88,18 @@ function AuthPage() {
   const [resetConfirmPassword, setResetConfirmPassword] = useState("");
   const [otpSending, setOtpSending] = useState(false);
   const [resettingPassword, setResettingPassword] = useState(false);
+  // SEC-6: offline mode with no administrator yet -> first-run setup.
+  const [needsAdminSetup, setNeedsAdminSetup] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void hydrateLocalDbFromServerDisk().then(() => {
+      if (active) setNeedsAdminSetup(localNeedsInitialAdmin());
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -281,193 +298,205 @@ function AuthPage() {
           <div className="mb-6 lg:hidden">
             <BrandMark />
           </div>
-          <Tabs
-            value={activeTab}
-            onValueChange={(value) => setActiveTab(value as "signin" | "signup" | "reset")}
-          >
-            <TabsList className="grid w-full grid-cols-3">
-              <TabsTrigger value="signin">Sign in</TabsTrigger>
-              <TabsTrigger value="signup">Register</TabsTrigger>
-              <TabsTrigger value="reset">Reset Password</TabsTrigger>
-            </TabsList>
+          {needsAdminSetup ? (
+            <FirstRunAdminSetup
+              onCreated={() => {
+                setNeedsAdminSetup(false);
+                void navigate({ to: "/dashboard" });
+              }}
+            />
+          ) : (
+            <Tabs
+              value={activeTab}
+              onValueChange={(value) => setActiveTab(value as "signin" | "signup" | "reset")}
+            >
+              <TabsList className="grid w-full grid-cols-3">
+                <TabsTrigger value="signin">Sign in</TabsTrigger>
+                <TabsTrigger value="signup">Register</TabsTrigger>
+                <TabsTrigger value="reset">Reset Password</TabsTrigger>
+              </TabsList>
 
-            <TabsContent value="signin">
-              <form className="space-y-4 pt-4" onSubmit={handleSignIn}>
-                <div className="grid grid-cols-2 gap-2 rounded-lg bg-muted/50 p-1">
-                  <button
-                    type="button"
-                    className={`rounded-md px-3 py-1.5 text-sm ${
-                      signInMode === "mobile" ? "bg-background shadow-sm" : "text-muted-foreground"
-                    }`}
-                    onClick={() => setSignInMode("mobile")}
-                  >
-                    Patient mobile
-                  </button>
-                  <button
-                    type="button"
-                    className={`rounded-md px-3 py-1.5 text-sm ${
-                      signInMode === "email" ? "bg-background shadow-sm" : "text-muted-foreground"
-                    }`}
-                    onClick={() => setSignInMode("email")}
-                  >
-                    Staff email
-                  </button>
-                </div>
+              <TabsContent value="signin">
+                <form className="space-y-4 pt-4" onSubmit={handleSignIn}>
+                  <div className="grid grid-cols-2 gap-2 rounded-lg bg-muted/50 p-1">
+                    <button
+                      type="button"
+                      className={`rounded-md px-3 py-1.5 text-sm ${
+                        signInMode === "mobile"
+                          ? "bg-background shadow-sm"
+                          : "text-muted-foreground"
+                      }`}
+                      onClick={() => setSignInMode("mobile")}
+                    >
+                      Patient mobile
+                    </button>
+                    <button
+                      type="button"
+                      className={`rounded-md px-3 py-1.5 text-sm ${
+                        signInMode === "email" ? "bg-background shadow-sm" : "text-muted-foreground"
+                      }`}
+                      onClick={() => setSignInMode("email")}
+                    >
+                      Staff email
+                    </button>
+                  </div>
 
-                {signInMode === "mobile" ? (
+                  {signInMode === "mobile" ? (
+                    <div className="space-y-2">
+                      <Label htmlFor="signin-mobile">Mobile number</Label>
+                      <Input
+                        id="signin-mobile"
+                        type="tel"
+                        inputMode="tel"
+                        autoComplete="tel"
+                        value={signInMobile}
+                        onChange={(e) => setSignInMobile(e.target.value)}
+                        placeholder="10-digit mobile"
+                      />
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <Label htmlFor="signin-email">Email</Label>
+                      <Input
+                        id="signin-email"
+                        type="email"
+                        autoComplete="email"
+                        value={signInEmail}
+                        onChange={(e) => setSignInEmail(e.target.value)}
+                        placeholder="you@bhagwatihospital.in"
+                      />
+                    </div>
+                  )}
                   <div className="space-y-2">
-                    <Label htmlFor="signin-mobile">Mobile number</Label>
+                    <Label htmlFor="signin-password">Password</Label>
                     <Input
-                      id="signin-mobile"
+                      id="signin-password"
+                      type="password"
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
+                  </div>
+                  <Button type="submit" className="w-full" disabled={loading}>
+                    {loading && <Loader2 className="size-4 animate-spin" />} Sign in
+                  </Button>
+                </form>
+              </TabsContent>
+
+              <TabsContent value="signup">
+                <form className="space-y-4 pt-4" onSubmit={handleSignUp}>
+                  <div className="space-y-2">
+                    <Label htmlFor="signup-name">Full name</Label>
+                    <Input
+                      id="signup-name"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="Rahul Kumar"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="signup-mobile">Mobile number</Label>
+                    <Input
+                      id="signup-mobile"
                       type="tel"
                       inputMode="tel"
                       autoComplete="tel"
-                      value={signInMobile}
-                      onChange={(e) => setSignInMobile(e.target.value)}
+                      value={signUpMobile}
+                      onChange={(e) => setSignUpMobile(e.target.value)}
                       placeholder="10-digit mobile"
                     />
                   </div>
-                ) : (
                   <div className="space-y-2">
-                    <Label htmlFor="signin-email">Email</Label>
+                    <Label htmlFor="signup-password">Password</Label>
                     <Input
-                      id="signin-email"
-                      type="email"
-                      autoComplete="email"
-                      value={signInEmail}
-                      onChange={(e) => setSignInEmail(e.target.value)}
-                      placeholder="you@bhagwatihospital.in"
+                      id="signup-password"
+                      type="password"
+                      autoComplete="new-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
                     />
                   </div>
-                )}
-                <div className="space-y-2">
-                  <Label htmlFor="signin-password">Password</Label>
-                  <Input
-                    id="signin-password"
-                    type="password"
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                </div>
-                <Button type="submit" className="w-full" disabled={loading}>
-                  {loading && <Loader2 className="size-4 animate-spin" />} Sign in
-                </Button>
-              </form>
-            </TabsContent>
+                  <Button type="submit" className="w-full" disabled={loading}>
+                    {loading && <Loader2 className="size-4 animate-spin" />} Create account
+                  </Button>
+                  <p className="text-xs text-muted-foreground">
+                    Patient registration is mobile-first. Staff roles continue to be controlled by
+                    the Administration module.
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Already a Bhagwati Hospital patient? Your past visits, reports and bills appear
+                    after the front desk checks your photo ID and links your account.
+                  </p>
+                </form>
+              </TabsContent>
 
-            <TabsContent value="signup">
-              <form className="space-y-4 pt-4" onSubmit={handleSignUp}>
-                <div className="space-y-2">
-                  <Label htmlFor="signup-name">Full name</Label>
-                  <Input
-                    id="signup-name"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Rahul Kumar"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="signup-mobile">Mobile number</Label>
-                  <Input
-                    id="signup-mobile"
-                    type="tel"
-                    inputMode="tel"
-                    autoComplete="tel"
-                    value={signUpMobile}
-                    onChange={(e) => setSignUpMobile(e.target.value)}
-                    placeholder="10-digit mobile"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="signup-password">Password</Label>
-                  <Input
-                    id="signup-password"
-                    type="password"
-                    autoComplete="new-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                </div>
-                <Button type="submit" className="w-full" disabled={loading}>
-                  {loading && <Loader2 className="size-4 animate-spin" />} Create account
-                </Button>
-                <p className="text-xs text-muted-foreground">
-                  Patient registration is mobile-first. Staff roles continue to be controlled by the
-                  Administration module.
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Already a Bhagwati Hospital patient? Your past visits, reports and bills appear
-                  after the front desk checks your photo ID and links your account.
-                </p>
-              </form>
-            </TabsContent>
+              <TabsContent value="reset">
+                <form className="space-y-4 pt-4" onSubmit={handleResetPassword}>
+                  <div className="space-y-2">
+                    <Label htmlFor="reset-mobile">Registered mobile number</Label>
+                    <Input
+                      id="reset-mobile"
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      value={resetMobile}
+                      onChange={(e) => setResetMobile(e.target.value)}
+                      placeholder="10-digit mobile"
+                    />
+                  </div>
 
-            <TabsContent value="reset">
-              <form className="space-y-4 pt-4" onSubmit={handleResetPassword}>
-                <div className="space-y-2">
-                  <Label htmlFor="reset-mobile">Registered mobile number</Label>
-                  <Input
-                    id="reset-mobile"
-                    type="tel"
-                    inputMode="tel"
-                    autoComplete="tel"
-                    value={resetMobile}
-                    onChange={(e) => setResetMobile(e.target.value)}
-                    placeholder="10-digit mobile"
-                  />
-                </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full"
+                    onClick={handleSendOtp}
+                    disabled={otpSending}
+                  >
+                    {otpSending && <Loader2 className="size-4 animate-spin" />} Send OTP
+                  </Button>
 
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full"
-                  onClick={handleSendOtp}
-                  disabled={otpSending}
-                >
-                  {otpSending && <Loader2 className="size-4 animate-spin" />} Send OTP
-                </Button>
+                  <div className="space-y-2">
+                    <Label htmlFor="reset-otp">OTP</Label>
+                    <Input
+                      id="reset-otp"
+                      type="tel"
+                      inputMode="numeric"
+                      value={resetOtp}
+                      onChange={(e) => setResetOtp(e.target.value)}
+                      placeholder="6-digit OTP"
+                    />
+                  </div>
 
-                <div className="space-y-2">
-                  <Label htmlFor="reset-otp">OTP</Label>
-                  <Input
-                    id="reset-otp"
-                    type="tel"
-                    inputMode="numeric"
-                    value={resetOtp}
-                    onChange={(e) => setResetOtp(e.target.value)}
-                    placeholder="6-digit OTP"
-                  />
-                </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="reset-new-password">New password</Label>
+                    <Input
+                      id="reset-new-password"
+                      type="password"
+                      autoComplete="new-password"
+                      value={resetNewPassword}
+                      onChange={(e) => setResetNewPassword(e.target.value)}
+                    />
+                  </div>
 
-                <div className="space-y-2">
-                  <Label htmlFor="reset-new-password">New password</Label>
-                  <Input
-                    id="reset-new-password"
-                    type="password"
-                    autoComplete="new-password"
-                    value={resetNewPassword}
-                    onChange={(e) => setResetNewPassword(e.target.value)}
-                  />
-                </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="reset-confirm-password">Confirm new password</Label>
+                    <Input
+                      id="reset-confirm-password"
+                      type="password"
+                      autoComplete="new-password"
+                      value={resetConfirmPassword}
+                      onChange={(e) => setResetConfirmPassword(e.target.value)}
+                    />
+                  </div>
 
-                <div className="space-y-2">
-                  <Label htmlFor="reset-confirm-password">Confirm new password</Label>
-                  <Input
-                    id="reset-confirm-password"
-                    type="password"
-                    autoComplete="new-password"
-                    value={resetConfirmPassword}
-                    onChange={(e) => setResetConfirmPassword(e.target.value)}
-                  />
-                </div>
-
-                <Button type="submit" className="w-full" disabled={resettingPassword}>
-                  {resettingPassword && <Loader2 className="size-4 animate-spin" />} Reset password
-                </Button>
-              </form>
-            </TabsContent>
-          </Tabs>
+                  <Button type="submit" className="w-full" disabled={resettingPassword}>
+                    {resettingPassword && <Loader2 className="size-4 animate-spin" />} Reset
+                    password
+                  </Button>
+                </form>
+              </TabsContent>
+            </Tabs>
+          )}
         </div>
       </div>
     </div>

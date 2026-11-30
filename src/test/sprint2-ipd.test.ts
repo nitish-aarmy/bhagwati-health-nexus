@@ -1,3 +1,4 @@
+import { resetLocalDbWithDemoAccounts } from "@/test/demo-accounts";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -78,7 +79,7 @@ async function waitForContent(container: HTMLElement, text: string, maxCycles = 
 describe("Sprint 2 M2: Staff IPD Ward & Bed Allocation Board (US-201)", () => {
   beforeEach(() => {
     clearSupabaseCloudOverride();
-    resetLocalDb();
+    resetLocalDbWithDemoAccounts();
     navigateMock.mockReset();
     setMockUserAgent(ORIGINAL_USER_AGENT);
   });
@@ -88,7 +89,7 @@ describe("Sprint 2 M2: Staff IPD Ward & Bed Allocation Board (US-201)", () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     clearSupabaseCloudOverride();
-    resetLocalDb();
+    resetLocalDbWithDemoAccounts();
     document.body.innerHTML = "";
   });
 

@@ -1,3 +1,4 @@
+import { resetLocalDbWithDemoAccounts } from "@/test/demo-accounts";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   clearSupabaseCloudOverride,
@@ -13,7 +14,7 @@ import { findTemplateForLabOrder, isLabValueAbnormal } from "@/lib/print-documen
 describe("Hybrid Supabase Client & Hospital ERP Data Layer", () => {
   beforeEach(() => {
     clearSupabaseCloudOverride();
-    resetLocalDb();
+    resetLocalDbWithDemoAccounts();
   });
 
   it("detects decommissioned euzehsuyucgwzghsqpln.supabase.co URL and falls back safely", async () => {

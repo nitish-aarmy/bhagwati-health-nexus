@@ -1,3 +1,4 @@
+import { resetLocalDbWithDemoAccounts } from "@/test/demo-accounts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -48,7 +49,7 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
     (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
       true;
     clearSupabaseCloudOverride();
-    resetLocalDb();
+    resetLocalDbWithDemoAccounts();
     setMockUserAgent(ORIGINAL_USER_AGENT);
   });
 
@@ -57,7 +58,7 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     clearSupabaseCloudOverride();
-    resetLocalDb();
+    resetLocalDbWithDemoAccounts();
   });
 
   it("supports batch stock CRUD, restock updates, and strict batch input validation", async () => {

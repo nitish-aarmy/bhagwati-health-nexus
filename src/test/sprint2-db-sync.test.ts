@@ -1,3 +1,4 @@
+import { resetLocalDbWithDemoAccounts } from "@/test/demo-accounts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearSupabaseCloudOverride,
@@ -29,7 +30,7 @@ function setMockUserAgent(value: string) {
 describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
   beforeEach(() => {
     clearSupabaseCloudOverride();
-    resetLocalDb();
+    resetLocalDbWithDemoAccounts();
     setMockUserAgent(ORIGINAL_USER_AGENT);
   });
 
@@ -38,7 +39,7 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     clearSupabaseCloudOverride();
-    resetLocalDb();
+    resetLocalDbWithDemoAccounts();
   });
 
   it("supports ipd_admissions nursing_notes & doctor_notes CRUD and legacy snapshot normalization", async () => {

@@ -11,15 +11,14 @@ npm install
 npm run dev
 ```
 
-### Default Demo Accounts
+### First run (offline / local mode)
 
-- Admin
-  - Email: `admin@bhagwati.local`
-  - Password: `Admin@12345`
-- Patient
-  - Email: `patient@bhagwati.local`
-  - Password: `Patient@12345`
-  - Mobile login: `9999999902` / `Patient@12345`
+There are no built-in accounts or default passwords. On first launch the sign-in
+page shows **Create the administrator account**: enter a name, email and a strong
+password (12+ characters, upper/lower case, digit, symbol). That administrator then
+adds staff from Administration. Offline passwords are stored only as PBKDF2-SHA256
+hashes (`src/lib/local-password.ts`); databases from older builds that still hold
+clear-text passwords are upgraded automatically on load.
 
 ### Patient Self Registration (Mobile)
 
