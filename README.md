@@ -52,21 +52,18 @@ Open **Administration** module to access:
 - Clearing browser site data/localStorage removes the data unless you exported a backup.
 - Encrypted backup import requires the same passphrase used during export.
 
-### Real Mobile OTP (Fast2SMS)
+### Password reset by SMS (Fast2SMS)
 
-To enable real SMS delivery for password reset OTP, create a `.env` file in project root with:
+Password-reset OTPs are created, sent and checked only by the `password-reset`
+Supabase Edge Function (see `docs/runbooks/SEC-2_password_reset.md`). Set the
+Fast2SMS key as a Supabase secret, never in `.env`:
 
 ```bash
-FAST2SMS_API_KEY=your_fast2sms_api_key
-FAST2SMS_SENDER_ID=BHHOSP
-FAST2SMS_OTP_MESSAGE=Bhagwati Hospital OTP: {otp}. Valid for 10 minutes.
+supabase secrets set FAST2SMS_API_KEY=... FAST2SMS_SENDER_ID=BHHOSP
 ```
 
-Notes:
-
-- Restart dev server after updating `.env`.
-- If API key is not configured, app falls back to demo OTP display for testing.
-- For backward compatibility, `VITE_FAST2SMS_*` vars are still accepted but server-side vars are recommended.
+Offline/local mode has no SMS reset; an administrator resets passwords there.
+The app never shows an OTP on screen.
 
 You are a team of world-class software architects, UI/UX designers, healthcare software engineers, cybersecurity experts, database architects, DevOps engineers, mobile developers, Electron developers, React developers, Node.js developers, TypeScript experts, and healthcare workflow consultants.
 
