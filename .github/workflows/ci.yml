@@ -28,10 +28,6 @@ jobs:
   e2e:
     needs: verify
     runs-on: ubuntu-latest
-    # Many Playwright specs were already failing before the security work
-    # (strict-mode locator clashes, stale UI text). Report-only until QA fixes
-    # them; remove continue-on-error then. See docs/LAUNCH_BACKLOG.md QA-3.
-    continue-on-error: true
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
       VITE_SUPABASE_MODE: "local"

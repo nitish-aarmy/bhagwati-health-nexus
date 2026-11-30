@@ -60,7 +60,7 @@ test.describe("Tier 3: Cross-Feature Pairwise Interactions (P1-P10)", () => {
     });
     await expect(ipdSection.getByText(/ICU/i).first()).toBeVisible();
     await expect(ipdSection.getByText(/ICU-01/i)).toBeVisible();
-    await expect(ipdSection.getByText(/admitted/i)).toBeVisible();
+    await expect(ipdSection.getByText(/admitted/i).first()).toBeVisible();
     errors.assertZeroErrors();
   });
 
@@ -108,7 +108,7 @@ test.describe("Tier 3: Cross-Feature Pairwise Interactions (P1-P10)", () => {
       .first()
       .click();
     await page.waitForURL("**/referrals**");
-    await expect(page.getByRole("combobox").filter({ hasText: "DISCHARGE" })).toBeVisible();
+    await expect(page.getByRole("combobox").filter({ hasText: "DISCHARGE" }).first()).toBeVisible();
 
     await waitForLocalDbSync(page, async () => {
       await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -318,7 +318,11 @@ test.describe("Tier 3: Cross-Feature Pairwise Interactions (P1-P10)", () => {
 
     await page.getByRole("link", { name: /IPD/i }).click();
     await page.waitForURL("**/ipd");
-    await page.getByRole("button", { name: /New Admission|Admit Patient|Direct Admit/i }).click();
+    await page
+      .getByRole("button", {
+        name: /New Direct Admission|New Admission|Admit Patient|Direct Admit/i,
+      })
+      .click();
     const ipdDialog = page.getByRole("dialog");
     await selectFieldOption(page, ipdDialog, /Patient/i, /Kiran Patel/i, /Select.*patient/i);
     await fillWardField(page, ipdDialog, "Private");
@@ -343,7 +347,7 @@ test.describe("Tier 3: Cross-Feature Pairwise Interactions (P1-P10)", () => {
     await waitForLocalDbSync(page, async () => {
       await labDialog.getByRole("button", { name: "Create order" }).click();
     });
-    await expect(page.getByText("Complete Blood Count (CBC)")).toBeVisible();
+    await expect(page.getByText("Complete Blood Count (CBC)").first()).toBeVisible();
 
     await page.getByRole("link", { name: /Pharmacy/i }).click();
     await page.waitForURL("**/pharmacy");
@@ -397,7 +401,9 @@ test.describe("Tier 3: Cross-Feature Pairwise Interactions (P1-P10)", () => {
     });
 
     await waitForServerDbMatch(page.request, (diskDb) => {
-      const kiran = diskDb.tables.patients.find((p) => p["full_name"] === "Kiran Patel");
+      const kiran = diskDb.tables.patients.find((p) =>
+        /^Kiran Patel$/i.test(String(p["full_name"] ?? "")),
+      );
       expect(kiran).toBeDefined();
       expect(
         diskDb.tables.ipd_admissions.some(
@@ -561,16 +567,19 @@ test.describe("Tier 3: Cross-Feature Pairwise Interactions (P1-P10)", () => {
       .first()
       .click();
     await fillFieldByLabel(page, /Bed/i, "G-01");
-    await page
-      .getByRole("button", { name: /Save|Confirm|Admit/i })
-      .last()
-      .click();
+    // Duplicate active bed is blocked before submit (inline message + disabled button).
     await expect(
       page
-        .locator("[data-sonner-toast], [role='alert'], [role='dialog']")
-        .filter({ hasText: /occupied|conflict|already assigned|unavailable/i })
+        .getByRole("dialog")
+        .getByText(/occupied|conflict|already assigned|unavailable/i)
         .first(),
     ).toBeVisible();
+    await expect(
+      page
+        .getByRole("dialog")
+        .getByRole("button", { name: /Save|Confirm|Admit/i })
+        .last(),
+    ).toBeDisabled();
     await page.keyboard.press("Escape");
 
     const firstCard = page.locator("article, tr, li").filter({ hasText: "Demo Patient" });
@@ -724,7 +733,11 @@ test.describe("Tier 3: Cross-Feature Pairwise Interactions (P1-P10)", () => {
     await loginAsStaffAdmin(page);
     await page.getByRole("link", { name: /IPD/i }).click();
     await page.waitForURL("**/ipd");
-    await page.getByRole("button", { name: /New Admission|Admit Patient|Direct Admit/i }).click();
+    await page
+      .getByRole("button", {
+        name: /New Direct Admission|New Admission|Admit Patient|Direct Admit/i,
+      })
+      .click();
     const ipdDialog = page.getByRole("dialog");
     await selectFieldOption(page, ipdDialog, /Patient/i, /Demo Patient/i, /Select.*patient/i);
     await fillFieldByLabel(ipdDialog, /Bed/i, "G-99");

@@ -235,7 +235,7 @@ test.describe("Tier 4: Real-World Hospital E2E Scenarios", () => {
       await fillFieldByLabel(dialog, /Medicine Name/i, item.name);
       await fillFieldByLabel(dialog, /Batch Number/i, item.batch);
       await fillFieldByLabel(dialog, /Expiry Date/i, item.expiry);
-      await fillFieldByLabel(dialog, /Stock Quantity|Quantity/i, item.qty);
+      await fillFieldByLabel(dialog, /Stock Qty|Stock Quantity/i, item.qty);
       await fillFieldByLabel(dialog, /Unit Price|MRP/i, "20");
       await waitForLocalDbSync(page, async () => {
         await dialog.getByRole("button", { name: /Save|Add|Create/i }).click();
@@ -272,7 +272,11 @@ test.describe("Tier 4: Real-World Hospital E2E Scenarios", () => {
     await page.getByRole("link", { name: /IPD/i }).click();
     await page.waitForURL("**/ipd");
 
-    await page.getByRole("button", { name: /New Admission|Admit Patient|Direct Admit/i }).click();
+    await page
+      .getByRole("button", {
+        name: /New Direct Admission|New Admission|Admit Patient|Direct Admit/i,
+      })
+      .click();
     let dialog = page.getByRole("dialog");
     await selectFieldOption(page, dialog, /Patient/i, /Demo Patient/i, /Select.*patient/i);
     await fillWardField(page, dialog, "Private");
@@ -284,21 +288,28 @@ test.describe("Tier 4: Real-World Hospital E2E Scenarios", () => {
         .click();
     });
 
-    await page.getByRole("button", { name: /New Admission|Admit Patient|Direct Admit/i }).click();
+    await page
+      .getByRole("button", {
+        name: /New Direct Admission|New Admission|Admit Patient|Direct Admit/i,
+      })
+      .click();
     dialog = page.getByRole("dialog");
     await selectFieldOption(page, dialog, /Patient/i, /Ward Turnover Two/i, /Select.*patient/i);
     await fillWardField(page, dialog, "Private");
     await fillFieldByLabel(dialog, /Bed/i, "P-401");
-    await dialog
-      .getByRole("button", { name: /Admit|Create|Save/i })
-      .last()
-      .click();
+    // Duplicate active bed is blocked before submit (inline message + disabled button).
     await expect(
       page
-        .locator("[data-sonner-toast], [role='alert'], [role='dialog']")
-        .filter({ hasText: /occupied|conflict|already assigned|unavailable/i })
+        .getByRole("dialog")
+        .getByText(/occupied|conflict|already assigned|unavailable/i)
         .first(),
     ).toBeVisible();
+    await expect(
+      page
+        .getByRole("dialog")
+        .getByRole("button", { name: /Admit|Create|Save/i })
+        .last(),
+    ).toBeDisabled();
     await page.keyboard.press("Escape");
 
     const firstCard = page.locator("article, tr, li").filter({ hasText: "Demo Patient" });
@@ -316,7 +327,11 @@ test.describe("Tier 4: Real-World Hospital E2E Scenarios", () => {
         .click();
     });
 
-    await page.getByRole("button", { name: /New Admission|Admit Patient|Direct Admit/i }).click();
+    await page
+      .getByRole("button", {
+        name: /New Direct Admission|New Admission|Admit Patient|Direct Admit/i,
+      })
+      .click();
     dialog = page.getByRole("dialog");
     await selectFieldOption(page, dialog, /Patient/i, /Ward Turnover Two/i, /Select.*patient/i);
     await fillWardField(page, dialog, "Private");

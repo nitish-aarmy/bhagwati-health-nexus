@@ -56,12 +56,12 @@ test.describe("Sprint 0/1 Live Smoke Suite", () => {
 
     await expect(page.getByText("Appointment request submitted")).toBeVisible();
     await expect(page.getByText(/Private/i)).toBeVisible();
-    await expect(page.getByText(/requested/i)).toBeVisible();
+    await expect(page.getByText(/requested/i).first()).toBeVisible();
 
     await page.reload();
     await expect(page.getByRole("heading", { level: 1, name: "My Health Portal" })).toBeVisible();
     await expect(page.getByText(/Private/i)).toBeVisible();
-    await expect(page.getByText(/requested/i)).toBeVisible();
+    await expect(page.getByText(/requested/i).first()).toBeVisible();
 
     const diskDb = await readServerLocalDb(page.request);
     expect(diskDb.tables.ipd_admissions.length).toBe(1);
@@ -182,7 +182,7 @@ test.describe("Sprint 0/1 Live Smoke Suite", () => {
     });
 
     await expect(page.getByText(/Lab order created & billed on/i)).toBeVisible();
-    await expect(page.getByText("Complete Blood Count (CBC)")).toBeVisible();
+    await expect(page.getByText("Complete Blood Count (CBC)").first()).toBeVisible();
 
     await page.getByRole("link", { name: "Billing" }).click();
     await page.waitForURL("**/billing");

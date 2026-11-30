@@ -139,6 +139,13 @@ export async function fillFieldByLabel(
 ): Promise<void> {
   const field = await resolveInputByLabel(scope, labelMatcher);
   await expect(field).toBeVisible();
+  // Some fields became Radix selects (e.g. IPD Attending Doctor): pick the option instead.
+  if ((await field.getAttribute("role")) === "combobox") {
+    const page = field.page();
+    const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    await selectRadixOption(page, field, new RegExp(`^${escaped}$`, "i"));
+    return;
+  }
   await field.fill(value);
 }
 

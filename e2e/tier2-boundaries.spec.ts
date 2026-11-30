@@ -174,7 +174,7 @@ test.describe("Tier 2: Boundary & Negative Cases (F1-F8)", () => {
       await loginAsStaffAdmin(page);
       await page.getByRole("link", { name: /IPD/i }).click();
       await page.waitForURL("**/ipd");
-      await expect(page.getByText(/\bICU\b/)).toBeVisible();
+      await expect(page.getByText(/\bICU\b/).first()).toBeVisible();
       errors.assertZeroErrors();
     });
 
@@ -226,7 +226,7 @@ test.describe("Tier 2: Boundary & Negative Cases (F1-F8)", () => {
 
       await page.reload();
       await expect(page.getByText(/General/i).first()).toBeVisible();
-      await expect(page.getByText(/requested/i)).toBeVisible();
+      await expect(page.getByText(/requested/i).first()).toBeVisible();
       errors.assertZeroErrors();
     });
   });
@@ -350,17 +350,15 @@ test.describe("Tier 2: Boundary & Negative Cases (F1-F8)", () => {
         .click();
       await fillWardField(page, page, "General");
       await fillFieldByLabel(page, /Bed/i, "G-01");
-      await page
-        .getByRole("button", { name: /Save|Confirm|Admit/i })
-        .last()
-        .click();
-
+      // The form blocks a duplicate active bed before submit: inline conflict
+      // message + disabled save button.
+      const dialog = page.getByRole("dialog");
       await expect(
-        page
-          .locator("[data-sonner-toast], [role='alert'], [role='dialog']")
-          .filter({ hasText: /occupied|conflict|already assigned|unavailable/i })
-          .first(),
+        dialog.getByText(/occupied|conflict|already assigned|unavailable/i).first(),
       ).toBeVisible();
+      await expect(
+        dialog.getByRole("button", { name: /Save|Confirm|Admit/i }).last(),
+      ).toBeDisabled();
       errors.assertZeroErrors();
     });
 
@@ -485,7 +483,7 @@ test.describe("Tier 2: Boundary & Negative Cases (F1-F8)", () => {
       });
 
       await page.reload();
-      await expect(page.getByText("P-301")).toBeVisible();
+      await expect(page.getByText("P-301").first()).toBeVisible();
       await expect(page.getByText("Hourly vitals chart")).toBeVisible();
       errors.assertZeroErrors();
     });
@@ -500,7 +498,11 @@ test.describe("Tier 2: Boundary & Negative Cases (F1-F8)", () => {
       await page.getByRole("link", { name: /IPD/i }).click();
       await page.waitForURL("**/ipd");
 
-      await page.getByRole("button", { name: /New Admission|Admit Patient|Direct Admit/i }).click();
+      await page
+        .getByRole("button", {
+          name: /New Direct Admission|New Admission|Admit Patient|Direct Admit/i,
+        })
+        .click();
       const dialog = page.getByRole("dialog");
       await selectFieldOption(page, dialog, /Patient/i, /Demo Patient/i, /Select.*patient/i);
       await fillWardField(page, dialog, "ICU");
@@ -513,7 +515,7 @@ test.describe("Tier 2: Boundary & Negative Cases (F1-F8)", () => {
           .click();
       });
 
-      await expect(page.getByText("ICU-09")).toBeVisible();
+      await expect(page.getByText("ICU-09").first()).toBeVisible();
       errors.assertZeroErrors();
     });
   });
@@ -567,7 +569,7 @@ test.describe("Tier 2: Boundary & Negative Cases (F1-F8)", () => {
       await page.getByRole("button", { name: "Save as draft" }).click();
 
       await page.goto(`/referrals?patientId=${DEMO_PATIENT_ID}&mode=discharge_summary`);
-      await expect(page.getByLabel("Other Advice")).toHaveValue("Existing custom clinical note");
+      await expect(page.getByLabel("Other Advice")).toHaveValue(/^Existing custom clinical note$/i);
       errors.assertZeroErrors();
     });
 
@@ -622,7 +624,7 @@ test.describe("Tier 2: Boundary & Negative Cases (F1-F8)", () => {
       await fillFieldByLabel(dialog, /Medicine Name/i, "Invalid Stock Med");
       await fillFieldByLabel(dialog, /Batch Number/i, "NEG-01");
       await fillFieldByLabel(dialog, /Expiry Date/i, dateOffsetISO(90));
-      await fillFieldByLabel(dialog, /Stock Quantity|Quantity/i, "-5");
+      await fillFieldByLabel(dialog, /Stock Qty|Stock Quantity/i, "-5");
       await fillFieldByLabel(dialog, /Unit Price|MRP/i, "-10");
       await dialog.getByRole("button", { name: /Save|Add|Create/i }).click();
 
@@ -654,7 +656,7 @@ test.describe("Tier 2: Boundary & Negative Cases (F1-F8)", () => {
       await page.getByRole("button", { name: /Add Medicine|Add Batch|New Batch/i }).click();
       const dialog = page.getByRole("dialog");
       await fillFieldByLabel(dialog, /Medicine Name/i, "Incomplete Batch Med");
-      await fillFieldByLabel(dialog, /Stock Quantity|Quantity/i, "20");
+      await fillFieldByLabel(dialog, /Stock Qty|Stock Quantity/i, "20");
       await fillFieldByLabel(dialog, /Unit Price|MRP/i, "50");
       await dialog.getByRole("button", { name: /Save|Add|Create/i }).click();
 
@@ -720,7 +722,7 @@ test.describe("Tier 2: Boundary & Negative Cases (F1-F8)", () => {
       const d30Row = page.locator("tr, article").filter({ hasText: "Boundary 30d Med" });
       const d31Row = page.locator("tr, article").filter({ hasText: "Boundary 31d Med" });
 
-      await expect(yestRow.getByText(/Expired/i)).toBeVisible();
+      await expect(yestRow.getByText(/Expired/i).first()).toBeVisible();
       await expect(d30Row.getByText(/Expiring/i)).toBeVisible();
       await expect(d31Row).toBeVisible();
       await expect(d31Row.getByText(/Expired|Expiring/i)).toHaveCount(0);
@@ -783,7 +785,7 @@ test.describe("Tier 2: Boundary & Negative Cases (F1-F8)", () => {
       await fillFieldByLabel(dialog, /Medicine Name/i, "Cetirizine 10mg");
       await fillFieldByLabel(dialog, /Batch Number/i, "CTZ-PERSIST");
       await fillFieldByLabel(dialog, /Expiry Date/i, dateOffsetISO(200));
-      await fillFieldByLabel(dialog, /Stock Quantity|Quantity/i, "60");
+      await fillFieldByLabel(dialog, /Stock Qty|Stock Quantity/i, "60");
       await fillFieldByLabel(dialog, /Unit Price|MRP/i, "8");
 
       await waitForLocalDbSync(page, async () => {
@@ -1109,7 +1111,13 @@ test.describe("Tier 2: Boundary & Negative Cases (F1-F8)", () => {
       });
 
       await page.reload();
-      await expect(page.getByText("20")).toBeVisible();
+      await expect(
+        page
+          .locator("tr, article")
+          .filter({ hasText: /Pantoprazole 40mg/i })
+          .getByText(/^20 units/)
+          .first(),
+      ).toBeVisible();
       await page.getByRole("link", { name: "Billing" }).click();
       await page.waitForURL("**/billing");
       await expect(page.getByText(/Pantoprazole 40mg/i)).toBeVisible();
@@ -1161,7 +1169,7 @@ test.describe("Tier 2: Boundary & Negative Cases (F1-F8)", () => {
 
       await waitForServerDbMatch(page.request, (diskDb) => {
         expect(diskDb.tables.referral_summaries.length).toBe(1);
-        expect(diskDb.tables.referral_summaries[0]?.["status"]).toBe("saved");
+        expect(diskDb.tables.referral_summaries[0]?.["status"]).toBe("ready");
       });
       errors.assertZeroErrors();
     });
@@ -1267,7 +1275,7 @@ test.describe("Tier 2: Boundary & Negative Cases (F1-F8)", () => {
       await expect(savedRow).toBeVisible();
       await savedRow.getByRole("button", { name: /Load|Open|Resume|Edit/i }).click();
       await expect(page.getByLabel("Admission Date")).toHaveValue("2026-11-19");
-      await expect(page.getByLabel("Other Advice")).toHaveValue("Hydrate well");
+      await expect(page.getByLabel("Other Advice")).toHaveValue(/^Hydrate well$/i);
       errors.assertZeroErrors();
     });
   });

@@ -126,8 +126,8 @@ test.describe("Tier 1: Feature Coverage (F1-F8)", () => {
 
       await loginAsDemoPatient(page);
       await expect(page.getByText("BH-26-001001")).toBeVisible();
-      await expect(page.getByText("OPD Requests")).toBeVisible();
-      await expect(page.getByText("IPD Admissions")).toBeVisible();
+      await expect(page.getByText("OPD Requests").first()).toBeVisible();
+      await expect(page.getByText("IPD Admissions", { exact: true })).toBeVisible();
       await expect(page.getByText("Outstanding")).toBeVisible();
       errors.assertZeroErrors();
     });
@@ -205,7 +205,7 @@ test.describe("Tier 1: Feature Coverage (F1-F8)", () => {
         has: page.getByRole("heading", { name: "IPD tracking" }),
       });
       await expect(ipdSection.getByText(/Private/i)).toBeVisible();
-      await expect(ipdSection.getByText(/requested/i)).toBeVisible();
+      await expect(ipdSection.getByText(/requested/i).first()).toBeVisible();
       errors.assertZeroErrors();
     });
 
@@ -239,7 +239,7 @@ test.describe("Tier 1: Feature Coverage (F1-F8)", () => {
       await expect(ipdSection.getByText(/ICU/i).first()).toBeVisible();
       await expect(ipdSection.getByText(/ICU-04/i)).toBeVisible();
       await expect(ipdSection.getByText(/Dr\. Sushil Pander/i)).toBeVisible();
-      await expect(ipdSection.getByText(/admitted/i)).toBeVisible();
+      await expect(ipdSection.getByText(/admitted/i).first()).toBeVisible();
       errors.assertZeroErrors();
     });
   });
@@ -287,7 +287,7 @@ test.describe("Tier 1: Feature Coverage (F1-F8)", () => {
       await page.getByRole("link", { name: /IPD/i }).click();
       await page.waitForURL("**/ipd");
       await expect(page.getByText("Demo Patient")).toBeVisible();
-      await expect(page.getByText(/requested/i)).toBeVisible();
+      await expect(page.getByText(/requested/i).first()).toBeVisible();
       errors.assertZeroErrors();
     });
 
@@ -332,8 +332,8 @@ test.describe("Tier 1: Feature Coverage (F1-F8)", () => {
           .click();
       });
 
-      await expect(page.getByText("P-201")).toBeVisible();
-      await expect(page.getByText(/admitted/i)).toBeVisible();
+      await expect(page.getByText("P-201").first()).toBeVisible();
+      await expect(page.getByText(/admitted/i).first()).toBeVisible();
       errors.assertZeroErrors();
     });
 
@@ -375,7 +375,7 @@ test.describe("Tier 1: Feature Coverage (F1-F8)", () => {
           .last()
           .click();
       });
-      await expect(page.getByText(/under treatment/i)).toBeVisible();
+      await expect(page.getByText(/under treatment/i).first()).toBeVisible();
 
       await page
         .getByRole("button", { name: /Manage|Update|Edit/i })
@@ -388,7 +388,7 @@ test.describe("Tier 1: Feature Coverage (F1-F8)", () => {
           .last()
           .click();
       });
-      await expect(page.getByText(/discharge planned/i)).toBeVisible();
+      await expect(page.getByText(/discharge planned/i).first()).toBeVisible();
       errors.assertZeroErrors();
     });
 
@@ -510,7 +510,9 @@ test.describe("Tier 1: Feature Coverage (F1-F8)", () => {
       await page.goto(
         `/referrals?patientId=${DEMO_PATIENT_ID}&admissionId=ipd-handoff-01&mode=discharge_summary`,
       );
-      await expect(page.getByRole("combobox").filter({ hasText: "DISCHARGE" })).toBeVisible();
+      await expect(
+        page.getByRole("combobox").filter({ hasText: "DISCHARGE" }).first(),
+      ).toBeVisible();
       errors.assertZeroErrors();
     });
 
@@ -577,15 +579,15 @@ test.describe("Tier 1: Feature Coverage (F1-F8)", () => {
       await fillFieldByLabel(dialog, /Medicine Name/i, "Paracetamol 650mg");
       await fillFieldByLabel(dialog, /Batch Number/i, "PCM-2026-A1");
       await fillFieldByLabel(dialog, /Expiry Date/i, expiry);
-      await fillFieldByLabel(dialog, /Stock Quantity|Quantity/i, "120");
+      await fillFieldByLabel(dialog, /Stock Qty|Stock Quantity/i, "120");
       await fillFieldByLabel(dialog, /Unit Price|MRP/i, "25");
 
       await waitForLocalDbSync(page, async () => {
         await dialog.getByRole("button", { name: /Save|Add|Create/i }).click();
       });
 
-      await expect(page.getByText("Paracetamol 650mg")).toBeVisible();
-      await expect(page.getByText("PCM-2026-A1")).toBeVisible();
+      await expect(page.getByText(/^Paracetamol 650mg$/i).first()).toBeVisible();
+      await expect(page.getByText("PCM-2026-A1").first()).toBeVisible();
       errors.assertZeroErrors();
     });
 
@@ -621,7 +623,7 @@ test.describe("Tier 1: Feature Coverage (F1-F8)", () => {
         .first()
         .click();
       const dialog = page.getByRole("dialog");
-      await fillFieldByLabel(dialog, /Stock Quantity|Quantity/i, "85");
+      await fillFieldByLabel(dialog, /Stock Qty|Stock Quantity/i, "85");
       await fillFieldByLabel(dialog, /Unit Price|MRP/i, "15");
 
       await waitForLocalDbSync(page, async () => {
@@ -629,7 +631,7 @@ test.describe("Tier 1: Feature Coverage (F1-F8)", () => {
       });
 
       await page.reload();
-      await expect(page.getByText("85")).toBeVisible();
+      await expect(page.getByText(/^85 units/).first()).toBeVisible();
       errors.assertZeroErrors();
     });
 
@@ -953,7 +955,7 @@ test.describe("Tier 1: Feature Coverage (F1-F8)", () => {
       await expect(page.getByText("Summary saved", { exact: true })).toBeVisible();
       const diskDb = await waitForServerDbMatch(page.request, (db) => {
         expect(db.tables.referral_summaries.length).toBe(1);
-        expect(db.tables.referral_summaries[0]?.["status"]).toBe("saved");
+        expect(db.tables.referral_summaries[0]?.["status"]).toBe("ready");
       });
       expect(diskDb.tables.referral_summaries.length).toBe(1);
       errors.assertZeroErrors();
@@ -1023,7 +1025,7 @@ test.describe("Tier 1: Feature Coverage (F1-F8)", () => {
       const savedEntry = page.locator("article, tr, li").filter({ hasText: summaryId }).first();
       await expect(savedEntry).toBeVisible();
       await savedEntry.getByRole("button", { name: /Load|Open|Resume|Edit/i }).click();
-      await expect(page.getByLabel("Other Advice")).toHaveValue("Follow up in OPD after 7 days");
+      await expect(page.getByLabel("Other Advice")).toHaveValue(/^Follow up in OPD after 7 days$/i);
       await expect(page.getByLabel("Admission Date")).toHaveValue("2026-11-20");
       errors.assertZeroErrors();
     });
@@ -1208,7 +1210,7 @@ test.describe("Tier 1: Feature Coverage (F1-F8)", () => {
       });
 
       await expect(page.getByText(/Lab order created & billed on/i)).toBeVisible();
-      await expect(page.getByText("Complete Blood Count (CBC)")).toBeVisible();
+      await expect(page.getByText("Complete Blood Count (CBC)").first()).toBeVisible();
 
       await page
         .getByRole("button", { name: /Pathology Parameter Worksheet/i })
@@ -1221,7 +1223,7 @@ test.describe("Tier 1: Feature Coverage (F1-F8)", () => {
       await waitForLocalDbSync(page, async () => {
         await page.getByRole("button", { name: "Approve & release" }).first().click();
       });
-      await expect(page.getByText("approved", { exact: true })).toBeVisible();
+      await expect(page.getByText("approved", { exact: true }).first()).toBeVisible();
       await waitForServerDbMatch(page.request, (db) => {
         expect(db.tables.lab_orders[0]?.["status"]).toBe("approved");
       });
