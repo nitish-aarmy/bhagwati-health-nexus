@@ -919,6 +919,46 @@ function tableDefaults(table: string, row: AnyRecord, db: LocalDb): AnyRecord {
     };
   }
 
+  // Mirror the Postgres column defaults so local rows look like cloud rows
+  // (lab_orders.status was undefined locally and crashed the Laboratory page).
+  if (table === "lab_orders") {
+    return {
+      id: definedRow["id"] ?? randomId(),
+      status: "ordered",
+      category: "pathology",
+      price: 0,
+      is_abnormal: false,
+      result_values: {},
+      created_at: now,
+      updated_at: now,
+      ...definedRow,
+    };
+  }
+
+  if (table === "appointments") {
+    return {
+      id: definedRow["id"] ?? randomId(),
+      status: "scheduled",
+      visit_type: "opd",
+      scheduled_at: now,
+      created_at: now,
+      updated_at: now,
+      ...definedRow,
+    };
+  }
+
+  if (table === "follow_ups") {
+    return {
+      id: definedRow["id"] ?? randomId(),
+      type: "custom",
+      is_done: false,
+      due_date: now.slice(0, 10),
+      created_at: now,
+      updated_at: now,
+      ...definedRow,
+    };
+  }
+
   if (table === "call_logs") {
     return {
       id: definedRow["id"] ?? randomId(),
