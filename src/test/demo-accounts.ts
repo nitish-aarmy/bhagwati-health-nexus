@@ -7,10 +7,12 @@ import {
   writeLocalDbSnapshot,
 } from "@/integrations/supabase/client";
 
-export const DEMO_ADMIN = { email: "admin@bhagwati.local", password: "Admin@12345" };
-export const DEMO_PATIENT = { email: "patient@bhagwati.local", password: "Patient@12345" };
+export const DEMO_ADMIN = { email: "admin@bhagwati.local", password: "Admin#Unit-2026" };
+export const DEMO_PATIENT = { email: "patient@bhagwati.local", password: "Patient#Unit-2026" };
 
-export function resetLocalDbWithDemoAccounts(): void {
+export function resetLocalDbWithDemoAccounts(
+  passwords: { admin?: string; patient?: string } = {},
+): void {
   resetLocalDb();
   const db = JSON.parse(readLocalDbSnapshot()) as {
     auth_users: Record<string, unknown>[];
@@ -23,14 +25,14 @@ export function resetLocalDbWithDemoAccounts(): void {
     {
       id: adminId,
       email: DEMO_ADMIN.email,
-      password: DEMO_ADMIN.password,
+      password: passwords.admin ?? DEMO_ADMIN.password,
       raw_user_meta_data: { full_name: "Bhagwati Admin" },
       created_at: now,
     },
     {
       id: patientUserId,
       email: DEMO_PATIENT.email,
-      password: DEMO_PATIENT.password,
+      password: passwords.patient ?? DEMO_PATIENT.password,
       phone: "9999999902",
       raw_user_meta_data: { full_name: "Demo Patient" },
       created_at: now,

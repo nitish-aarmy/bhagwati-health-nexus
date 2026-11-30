@@ -4,13 +4,13 @@ import { waitForLocalDbSync, waitForServerDbMatch } from "./db";
 
 export const STAFF_ADMIN_CREDS = {
   email: "admin@bhagwati.local",
-  password: "Admin@12345",
+  password: "Admin#E2e-2026",
 };
 
 export const DEMO_PATIENT_CREDS = {
   mobile: "9999999902",
   email: "patient@bhagwati.local",
-  password: "Patient@12345",
+  password: "Patient#E2e-2026",
 };
 
 export async function loginAsStaffAdmin(page: Page): Promise<void> {

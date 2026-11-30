@@ -12,7 +12,7 @@ describe("DATA-2 beds: offline engine mirrors ipd_admissions_active_bed_key", ()
     resetLocalDbWithDemoAccounts();
     await supabase.auth.signInWithPassword({
       email: "admin@bhagwati.local",
-      password: "Admin@12345",
+      password: "Admin#Unit-2026",
     });
   });
 

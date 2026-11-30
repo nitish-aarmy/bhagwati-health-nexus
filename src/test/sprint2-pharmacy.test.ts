@@ -257,7 +257,7 @@ describe("Sprint 2 M3: Pharmacy & Medicine Expiry Inventory Module (US-202)", ()
   it("dispenses against a doctor prescription, decrements stock, syncs Chitra Bill & audit logs, and guards invalid/expired batches", async () => {
     const signInRes = await supabase.auth.signInWithPassword({
       email: "admin@bhagwati.local",
-      password: "Admin@12345",
+      password: "Admin#Unit-2026",
     });
     expect(signInRes.error).toBeNull();
 

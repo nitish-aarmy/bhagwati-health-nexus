@@ -43,7 +43,7 @@ describe("Hybrid Supabase Client & Hospital ERP Data Layer", () => {
   it("authenticates Admin with documented Admin@12345 password", async () => {
     const { data, error } = await supabase.auth.signInWithPassword({
       email: "admin@bhagwati.local",
-      password: "Admin@12345",
+      password: "Admin#Unit-2026",
     });
     expect(error).toBeNull();
     expect(data.user?.email).toBe("admin@bhagwati.local");

@@ -9,7 +9,9 @@ import { normalizeIndianMobile } from "@/lib/mobile";
 import {
   adminPasswordProblems,
   hashPassword,
+  isKnownDefaultPassword,
   isPasswordHash,
+  newPasswordProblems,
   verifyPassword,
 } from "@/lib/local-password";
 
@@ -22,6 +24,9 @@ type LocalUser = {
   // migrate databases written before hashing existed and is deleted on upgrade.
   password_hash?: string;
   password?: string;
+  // Set by an admin reset / staff creation, or when a known demo password is
+  // used: the user must choose a new password before using the app.
+  must_change_password?: boolean;
   phone?: string | null;
   raw_user_meta_data?: Record<string, unknown>;
   created_at: string;
@@ -1423,6 +1428,8 @@ const localSupabaseImpl = {
         signedIn.password_hash = await hashPassword(credentials.password);
       }
       delete signedIn.password;
+      // Old installs shipped documented demo passwords: force a change.
+      if (isKnownDefaultPassword(credentials.password)) signedIn.must_change_password = true;
       fresh.session_user_id = signedIn.id;
       saveDb(fresh);
       const session = toSession(signedIn);
@@ -1719,6 +1726,173 @@ export async function createInitialLocalAdmin(
   saveDb(db);
   notifyAuth("SIGNED_IN", toSession(user));
   return { ok: true, userId: user.id };
+}
+
+// ============================================================================
+// Password change / admin reset / staff accounts (offline mode)
+// ============================================================================
+
+type LocalResult = { ok: true } | { ok: false; error: string };
+
+function localAudit(
+  db: LocalDb,
+  actor: LocalUser,
+  action: string,
+  entityId: string,
+  metadata: AnyRecord,
+) {
+  const profile = db.tables.profiles.find((p) => p["id"] === actor.id);
+  db.tables.audit_logs.push({
+    id: db.counters.audit++,
+    actor_id: actor.id,
+    actor_name: (profile?.["full_name"] as string | undefined) ?? actor.email,
+    action,
+    entity: "auth_users",
+    entity_id: entityId,
+    metadata,
+    ip_address: null,
+    created_at: nowIso(),
+  });
+}
+
+function isLocalAdmin(db: LocalDb, userId: string): boolean {
+  return db.tables.user_roles.some(
+    (r) => r["user_id"] === userId && ADMIN_ROLES.has(String(r["role"])),
+  );
+}
+
+/** True when the signed-in offline user must set a new password first. */
+export function localSessionMustChangePassword(): boolean {
+  if (getActiveClient() !== localSupabaseImpl) return false;
+  return getSessionUser(getDb())?.must_change_password === true;
+}
+
+/** Signed-in user changes their own offline password (current one required). */
+export async function changeLocalPassword(
+  currentPassword: string,
+  newPassword: string,
+): Promise<LocalResult> {
+  const user = getSessionUser(getDb());
+  if (!user) return { ok: false, error: "Sign in first" };
+  if (!(await checkLocalPassword(user, currentPassword))) {
+    return { ok: false, error: "Current password is incorrect" };
+  }
+  if (newPassword === currentPassword) {
+    return { ok: false, error: "Choose a password different from the current one" };
+  }
+  const problems = newPasswordProblems(newPassword);
+  if (problems.length > 0) return { ok: false, error: `Password needs ${problems.join(", ")}` };
+  const hash = await hashPassword(newPassword);
+  const db = getDb();
+  const fresh = db.auth_users.find((u) => u.id === user.id);
+  if (!fresh) return { ok: false, error: "Account not found" };
+  fresh.password_hash = hash;
+  delete fresh.password;
+  delete fresh.must_change_password;
+  localAudit(db, fresh, "auth.password_changed", fresh.id, {});
+  saveDb(db);
+  return { ok: true };
+}
+
+/** Administrator sets a temporary password for another offline account. */
+export async function adminResetLocalPassword(
+  userId: string,
+  temporaryPassword: string,
+): Promise<LocalResult> {
+  const actor = getSessionUser(getDb());
+  if (!actor || !isLocalAdmin(getDb(), actor.id)) {
+    return { ok: false, error: "Only an administrator can reset passwords" };
+  }
+  if (actor.id === userId) {
+    return { ok: false, error: "Use My account to change your own password" };
+  }
+  const problems = newPasswordProblems(temporaryPassword);
+  if (problems.length > 0) return { ok: false, error: `Password needs ${problems.join(", ")}` };
+  const hash = await hashPassword(temporaryPassword);
+  const db = getDb();
+  const target = db.auth_users.find((u) => u.id === userId);
+  if (!target) return { ok: false, error: "This person has no offline login" };
+  target.password_hash = hash;
+  delete target.password;
+  target.must_change_password = true;
+  localAudit(db, actor, "auth.password_reset_by_admin", target.id, { email: target.email });
+  saveDb(db);
+  return { ok: true };
+}
+
+export type NewStaffInput = {
+  fullName: string;
+  email: string;
+  role: string;
+  temporaryPassword: string;
+  department?: string;
+};
+
+/** Administrator creates a staff login (offline). It must change its password on first sign-in. */
+export async function adminCreateLocalStaff(
+  input: NewStaffInput,
+): Promise<{ ok: true; userId: string } | { ok: false; error: string }> {
+  const actor = getSessionUser(getDb());
+  if (!actor || !isLocalAdmin(getDb(), actor.id)) {
+    return { ok: false, error: "Only an administrator can add staff" };
+  }
+  const fullName = input.fullName.trim();
+  const email = input.email.trim().toLowerCase();
+  if (fullName.length < 2) return { ok: false, error: "Enter the staff member's full name" };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: "Enter a valid email" };
+  if (!input.role || input.role === "patient") return { ok: false, error: "Choose a staff role" };
+  const problems = newPasswordProblems(input.temporaryPassword);
+  if (problems.length > 0) return { ok: false, error: `Password needs ${problems.join(", ")}` };
+  const hash = await hashPassword(input.temporaryPassword);
+  const db = getDb();
+  if (db.auth_users.some((u) => u.email.toLowerCase() === email)) {
+    return { ok: false, error: "That email already has a login" };
+  }
+  const now = nowIso();
+  const user: LocalUser = {
+    id: randomId(),
+    email,
+    password_hash: hash,
+    must_change_password: true,
+    raw_user_meta_data: { full_name: fullName },
+    created_at: now,
+  };
+  db.auth_users.push(user);
+  db.tables.profiles.push({
+    id: user.id,
+    full_name: fullName,
+    employee_code: null,
+    department: input.department?.trim() || null,
+    designation: null,
+    phone: null,
+    avatar_url: null,
+    is_active: true,
+    created_at: now,
+    updated_at: now,
+  });
+  db.tables.user_roles.push({
+    id: randomId(),
+    user_id: user.id,
+    role: input.role,
+    created_at: now,
+  });
+  localAudit(db, actor, "auth.staff_created", user.id, { email, role: input.role });
+  saveDb(db);
+  return { ok: true, userId: user.id };
+}
+
+/** Emails of offline logins, by user id (for the Administration page). */
+export function listLocalLogins(): Record<string, { email: string; mustChange: boolean }> {
+  if (getActiveClient() !== localSupabaseImpl) return {};
+  const out: Record<string, { email: string; mustChange: boolean }> = {};
+  for (const u of getDb().auth_users) {
+    out[u.id] = { email: u.email, mustChange: u.must_change_password === true };
+  }
+  return out;
+}
+
+export function isLocalEngineActive(): boolean {
+  return getActiveClient() === localSupabaseImpl;
 }
 
 export function resetLocalDb(): void {

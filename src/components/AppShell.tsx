@@ -1,5 +1,6 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
+  KeyRound,
   Activity,
   BedDouble,
   CalendarDays,
@@ -135,6 +136,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               <p className="text-xs text-muted-foreground">{primaryRoleLabel(roles)}</p>
             </div>
             <div className="px-1">
+              <Button asChild variant="ghost" className="w-full justify-start gap-2">
+                <Link to="/account">
+                  <KeyRound className="size-4" /> My account
+                </Link>
+              </Button>
               <Button
                 variant="ghost"
                 className="w-full justify-start gap-2"

@@ -48,14 +48,14 @@ export function createBaselineDb(
       {
         id: ADMIN_USER_ID,
         email: "admin@bhagwati.local",
-        password: "Admin@12345",
+        password: "Admin#E2e-2026",
         raw_user_meta_data: { full_name: "Bhagwati Admin" },
         created_at: now,
       },
       {
         id: DEMO_PATIENT_USER_ID,
         email: "patient@bhagwati.local",
-        password: "Patient@12345",
+        password: "Patient#E2e-2026",
         phone: "9999999902",
         raw_user_meta_data: { full_name: "Demo Patient" },
         created_at: now,

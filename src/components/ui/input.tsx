@@ -2,21 +2,28 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<"input">>(
-  ({ className, type, onChange, autoCapitalize, ...props }, ref) => {
+type InputProps = React.ComponentProps<"input"> & {
+  /** Keep the typed case (e.g. temporary passwords shown in clear text). */
+  preserveCase?: boolean;
+};
+
+const Input = React.forwardRef<HTMLInputElement, InputProps>(
+  ({ className, type, onChange, autoCapitalize, preserveCase = false, ...props }, ref) => {
     const normalizedType = type ?? "text";
-    const shouldUppercase = ![
-      "password",
-      "email",
-      "number",
-      "tel",
-      "date",
-      "time",
-      "datetime-local",
-      "month",
-      "week",
-      "url",
-    ].includes(normalizedType);
+    const shouldUppercase =
+      !preserveCase &&
+      ![
+        "password",
+        "email",
+        "number",
+        "tel",
+        "date",
+        "time",
+        "datetime-local",
+        "month",
+        "week",
+        "url",
+      ].includes(normalizedType);
 
     return (
       <input

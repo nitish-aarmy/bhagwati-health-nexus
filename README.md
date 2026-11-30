@@ -20,6 +20,12 @@ adds staff from Administration. Offline passwords are stored only as PBKDF2-SHA2
 hashes (`src/lib/local-password.ts`); databases from older builds that still hold
 clear-text passwords are upgraded automatically on load.
 
+- Anyone signed in can change their password under **My account** (sidebar).
+- In offline mode, Administration has **Add staff login** and a **Reset password**
+  button per person. Both set a temporary password that must be changed at the
+  next sign-in. Signing in with an old published demo password (`Admin@12345`,
+  `Patient@12345`) also forces an immediate change.
+
 ### Patient Self Registration (Mobile)
 
 - Any new patient can create an account directly from the app using:

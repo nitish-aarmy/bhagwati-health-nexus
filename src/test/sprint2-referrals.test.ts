@@ -66,7 +66,7 @@ async function waitForCondition(predicate: () => boolean, timeoutMs = 4000) {
 async function signInStaffAdmin() {
   const { error } = await supabase.auth.signInWithPassword({
     email: "admin@bhagwati.local",
-    password: "Admin@12345",
+    password: "Admin#Unit-2026",
   });
   if (error) throw error;
 }

@@ -90,3 +90,21 @@ export function adminPasswordProblems(password: string): string[] {
   if (!/[^A-Za-z0-9]/.test(password)) problems.push("a symbol");
   return problems;
 }
+
+/** Passwords that older builds documented publicly; never acceptable. */
+const KNOWN_DEFAULT_PASSWORDS = new Set(["Admin@12345", "Admin212345", "Patient@12345"]);
+
+export function isKnownDefaultPassword(password: string): boolean {
+  return KNOWN_DEFAULT_PASSWORDS.has(password);
+}
+
+/** Rules for a user-chosen or temporary password (staff and patients). */
+export function newPasswordProblems(password: string): string[] {
+  const problems: string[] = [];
+  if (password.length < 10) problems.push("at least 10 characters");
+  if (password.length > 72) problems.push("at most 72 characters");
+  if (!/[A-Za-z]/.test(password)) problems.push("a letter");
+  if (!/[0-9]/.test(password)) problems.push("a digit");
+  if (isKnownDefaultPassword(password)) problems.push("to not be a published demo password");
+  return problems;
+}

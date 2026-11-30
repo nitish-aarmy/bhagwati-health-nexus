@@ -48,7 +48,7 @@ describe("Sprint 2 M1: Hybrid DB Schema, Cloud Sync & RBAC Spine", () => {
         {
           id: "u-admin",
           email: "admin@bhagwati.local",
-          password: "Admin@12345",
+          password: "Admin#Unit-2026",
           created_at: "2026-11-27T08:00:00.000Z",
         },
       ],

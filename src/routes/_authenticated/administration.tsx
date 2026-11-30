@@ -17,9 +17,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { AddLocalStaffForm, ResetLocalPasswordButton } from "@/components/LocalStaffLogins";
 import {
   configureSupabaseCloud,
   getSupabaseConnectionConfig,
+  isLocalEngineActive,
+  listLocalLogins,
   supabase,
   syncLocalDbToSupabaseCloud,
   testSupabaseConnection,
@@ -48,6 +51,12 @@ function AdministrationPage() {
   const encryptedInputRef = useRef<HTMLInputElement>(null);
   const [passphrase, setPassphrase] = useState("");
   const [connConfig, setConnConfig] = useState(() => getSupabaseConnectionConfig());
+  const localMode = isLocalEngineActive();
+  const [logins, setLogins] = useState(() => listLocalLogins());
+  const refreshStaff = () => {
+    setLogins(listLocalLogins());
+    void queryClient.invalidateQueries({ queryKey: ["staff"] });
+  };
   const [supabaseUrl, setSupabaseUrl] = useState(() =>
     connConfig.isPlaceholderUrl ? "" : connConfig.url,
   );
@@ -369,6 +378,11 @@ function AdministrationPage() {
         <div className="border-b border-border/60 px-4 py-3">
           <h2 className="font-display text-lg font-semibold">Staff & role assignment</h2>
         </div>
+        {localMode && (
+          <div className="border-b border-border/60">
+            <AddLocalStaffForm onCreated={refreshStaff} />
+          </div>
+        )}
         {!staff.data || staff.data.length === 0 ? (
           <div className="p-4">
             <EmptyState
@@ -384,6 +398,7 @@ function AdministrationPage() {
                 <th className="px-4 py-3">Department</th>
                 <th className="px-4 py-3">Roles</th>
                 <th className="px-4 py-3">Assign role</th>
+                {localMode && <th className="px-4 py-3">Login</th>}
               </tr>
             </thead>
             <tbody>
@@ -424,6 +439,24 @@ function AdministrationPage() {
                       </SelectContent>
                     </Select>
                   </td>
+                  {localMode && (
+                    <td className="px-4 py-3">
+                      {logins[s.id] ? (
+                        <div className="flex flex-col items-start gap-1">
+                          <span className="text-xs text-muted-foreground">
+                            {logins[s.id]!.email}
+                            {logins[s.id]!.mustChange ? " · must change password" : ""}
+                          </span>
+                          <ResetLocalPasswordButton
+                            userId={s.id}
+                            name={s.full_name || logins[s.id]!.email}
+                          />
+                        </div>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">No login</span>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

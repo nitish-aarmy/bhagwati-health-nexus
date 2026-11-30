@@ -25,7 +25,7 @@ test.describe("Sprint 0/1 Live Smoke Suite", () => {
     await expect(signInPanel.getByLabel("Email", { exact: true })).toBeVisible();
 
     await signInPanel.getByLabel("Email", { exact: true }).fill("admin@bhagwati.local");
-    await signInPanel.getByLabel("Password", { exact: true }).fill("Admin@12345");
+    await signInPanel.getByLabel("Password", { exact: true }).fill("Admin#E2e-2026");
     await waitForLocalDbSync(page, async () => {
       await signInPanel.getByRole("button", { name: "Sign in" }).click();
     });

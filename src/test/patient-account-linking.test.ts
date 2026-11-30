@@ -28,7 +28,7 @@ function snapshot(): { tables: Record<string, Row[]>; auth_users: Row[] } {
 async function registerHospitalPatient(fullName: string, phone: string): Promise<Row> {
   await supabase.auth.signInWithPassword({
     email: "admin@bhagwati.local",
-    password: "Admin@12345",
+    password: "Admin#Unit-2026",
   });
   const { data, error } = await supabase
     .from("patients")

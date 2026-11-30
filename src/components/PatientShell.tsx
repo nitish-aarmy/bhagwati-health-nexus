@@ -1,5 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Activity, CalendarDays, CreditCard, LogOut, ShieldCheck } from "lucide-react";
+import { Activity, CalendarDays, CreditCard, KeyRound, LogOut, ShieldCheck } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { BrandMark } from "@/components/AppShell";
@@ -76,9 +76,14 @@ export function PatientShell({ children }: { children: ReactNode }) {
               <QuickCard icon={CreditCard} label="Payments & Due" />
             </div>
 
+            <Button asChild variant="ghost" className="mt-4 w-full justify-start gap-2">
+              <Link to="/account">
+                <KeyRound className="size-4" /> My account
+              </Link>
+            </Button>
             <Button
               variant="ghost"
-              className="mt-4 w-full justify-start gap-2"
+              className="w-full justify-start gap-2"
               onClick={() => void signOut()}
             >
               <LogOut className="size-4" /> Sign out

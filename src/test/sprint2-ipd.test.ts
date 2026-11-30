@@ -105,7 +105,7 @@ describe("Sprint 2 M2: Staff IPD Ward & Bed Allocation Board (US-201)", () => {
         {
           id: "u-admin",
           email: "admin@bhagwati.local",
-          password: "Admin@12345",
+          password: "Admin#Unit-2026",
           created_at: "2026-11-27T08:00:00.000Z",
         },
       ],
@@ -310,7 +310,7 @@ describe("Sprint 2 M2: Staff IPD Ward & Bed Allocation Board (US-201)", () => {
   it("tracks status lifecycle, auto-sets and clears discharged_at, preserves notes, and records audit_logs when signed in", async () => {
     const { data: authData, error: authErr } = await supabase.auth.signInWithPassword({
       email: "admin@bhagwati.local",
-      password: "Admin@12345",
+      password: "Admin#Unit-2026",
     });
     expect(authErr).toBeNull();
     expect(authData.user?.id).toBeTruthy();
@@ -465,7 +465,7 @@ describe("Sprint 2 M2: Staff IPD Ward & Bed Allocation Board (US-201)", () => {
     // Authenticated Admin -> succeeds
     await supabase.auth.signInWithPassword({
       email: "admin@bhagwati.local",
-      password: "Admin@12345",
+      password: "Admin#Unit-2026",
     });
     const allowedResult = await ipdGuard();
     expect(allowedResult.roles).toContain("super_admin");
