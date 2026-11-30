@@ -1,0 +1,19 @@
+# Keep Cline's context small: never index or read these
+node_modules/
+dist/
+dist-*/
+.output/
+.wrangler/
+.data/
+release*/
+final-delivery-*/
+coverage/
+playwright-report/
+test-results/
+bun.lock
+bun.lockb
+package-lock.json
+src/routeTree.gen.ts
+src/components/ui/
+*.map
+*.pdf
