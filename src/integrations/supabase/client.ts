@@ -65,7 +65,48 @@ type LocalDb = {
   };
 };
 
-type QueryResult<T = unknown> = { data: T; error: { message: string } | null };
+type QueryResult<T = unknown> = { data: T; error: { message: string; code?: string } | null };
+
+class LocalConstraintError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+  ) {
+    super(message);
+  }
+}
+
+// DATA-2 (beds): local twin of the Postgres partial unique index
+// ipd_admissions_active_bed_key. Only rows written by this statement are
+// checked, so old local data with duplicates stays editable.
+const ACTIVE_BED_STATUSES = new Set(["admitted", "under_treatment", "discharge_planned"]);
+function activeBedKey(row: AnyRecord): string | null {
+  if (!ACTIVE_BED_STATUSES.has(String(row["admission_status"] ?? ""))) return null;
+  const bed = String(row["bed_number"] ?? "")
+    .trim()
+    .toLowerCase();
+  if (!bed) return null;
+  return `${String(row["ward"] ?? "")
+    .trim()
+    .toLowerCase()}\u0000${bed}`;
+}
+function assertLocalConstraints(table: string, rows: AnyRecord[], written: AnyRecord[]): void {
+  if (table !== "ipd_admissions") return;
+  for (const row of written) {
+    const key = activeBedKey(row);
+    if (!key) continue;
+    if (
+      rows.some(
+        (other) => other !== row && other["id"] !== row["id"] && activeBedKey(other) === key,
+      )
+    ) {
+      throw new LocalConstraintError(
+        'duplicate key value violates unique constraint "ipd_admissions_active_bed_key"',
+        "23505",
+      );
+    }
+  }
+}
 
 export type SupabaseRuntimeConfig = {
   mode: "cloud" | "local";
@@ -1128,6 +1169,7 @@ class LocalQueryBuilder implements PromiseLike<QueryResult<unknown>> {
     const tableRows = db.tables[this.table];
     const inserted = this.writePayload.map((row) => tableDefaults(String(this.table), row, db));
     inserted.forEach((row) => tableRows.push(row));
+    assertLocalConstraints(String(this.table), tableRows, inserted);
     saveDb(db);
 
     let out = clone(inserted);
@@ -1157,6 +1199,7 @@ class LocalQueryBuilder implements PromiseLike<QueryResult<unknown>> {
     const now = nowIso();
 
     let updated: AnyRecord[] = [];
+    const touched: AnyRecord[] = [];
     for (const row of tableRows) {
       const matches = this.filters.every((predicate) => predicate(row));
       if (!matches) continue;
@@ -1166,9 +1209,11 @@ class LocalQueryBuilder implements PromiseLike<QueryResult<unknown>> {
         }
       }
       if ("updated_at" in row) row["updated_at"] = now;
+      touched.push(row);
       updated.push(clone(row));
     }
 
+    assertLocalConstraints(String(this.table), tableRows, touched);
     saveDb(db);
 
     if (this.selectExpr.includes("patients(")) {
@@ -1271,6 +1316,12 @@ class LocalQueryBuilder implements PromiseLike<QueryResult<unknown>> {
       }
     }
 
+    const upsertedIds = new Set(out.map((r) => r["id"]));
+    assertLocalConstraints(
+      String(this.table),
+      tableRows,
+      tableRows.filter((r) => upsertedIds.has(r["id"])),
+    );
     saveDb(db);
 
     if (this.selectExpr.includes("patients(")) {
@@ -1293,6 +1344,9 @@ class LocalQueryBuilder implements PromiseLike<QueryResult<unknown>> {
       return this.executeSelect();
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unexpected local data error";
+      if (error instanceof LocalConstraintError) {
+        return { data: null, error: { message, code: error.code } };
+      }
       return { data: null, error: { message } };
     }
   }

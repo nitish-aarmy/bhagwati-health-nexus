@@ -164,6 +164,21 @@ export function findBedConflict(
 }
 
 // eslint-disable-next-line react-refresh/only-export-components
+export function toIpdWriteError(
+  error: { message?: string; code?: string } | null | undefined,
+  ward: string | null | undefined,
+  bed: string | null | undefined,
+): Error {
+  const message = error?.message ?? "";
+  if (error?.code === "23505" || /ipd_admissions_active_bed_key/.test(message)) {
+    return new Error(
+      `Bed ${bed ?? ""} in ${ward ?? ""} ward was just taken by another admission. The board has been refreshed; choose another bed.`,
+    );
+  }
+  return new Error(message || "Could not save the admission");
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
 export function validateAndBuildAdmissionUpdate(params: {
   admissions: readonly IpdAdmissionWithPatient[];
   admission: IpdAdmissionWithPatient;
@@ -478,7 +493,13 @@ export function IpdPage() {
         .from("ipd_admissions")
         .update(payload)
         .eq("id", editingAdmission.id);
-      if (error) throw error;
+      if (error) {
+        throw toIpdWriteError(
+          error,
+          payload.ward ?? editingAdmission.ward,
+          payload.bed_number ?? editingAdmission.bed_number,
+        );
+      }
 
       const auditAction =
         editStatus === "discharged"
@@ -506,7 +527,11 @@ export function IpdPage() {
       void queryClient.invalidateQueries({ queryKey: ["ipd-admissions"] });
       void queryClient.invalidateQueries({ queryKey: ["portal-ipd"] });
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: Error) => {
+      toast.error(err.message);
+      // Another user may have changed the board (e.g. taken the bed): refetch.
+      void queryClient.invalidateQueries({ queryKey: ["ipd-admissions"] });
+    },
   });
 
   const createDirectAdmission = useMutation({
@@ -529,7 +554,7 @@ export function IpdPage() {
         .insert(payload)
         .select("*")
         .single();
-      if (error) throw error;
+      if (error) throw toIpdWriteError(error, payload.ward, payload.bed_number);
 
       const created = inserted as IpdAdmissionRow;
       await recordAudit({
@@ -554,7 +579,11 @@ export function IpdPage() {
       void queryClient.invalidateQueries({ queryKey: ["ipd-admissions"] });
       void queryClient.invalidateQueries({ queryKey: ["portal-ipd"] });
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: Error) => {
+      toast.error(err.message);
+      // Another user may have changed the board (e.g. taken the bed): refetch.
+      void queryClient.invalidateQueries({ queryKey: ["ipd-admissions"] });
+    },
   });
 
   function handleDischargeSummaryHandoff(admission: IpdAdmissionWithPatient) {

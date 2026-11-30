@@ -16,7 +16,10 @@ done
 for h in supabase/tests/0[1-9]_*.sql; do
   psql -q -d "$DB" -v ON_ERROR_STOP=1 -f "$h" >/dev/null
 done
+# Second-session connection string for concurrency tests (dblink).
+CONN="host=${PGHOST:-localhost} port=${PGPORT:-5432} user=${PGUSER:-postgres} dbname=$DB"
+[ -n "${PGPASSWORD:-}" ] && CONN="$CONN password=$PGPASSWORD"
 for t in supabase/tests/[1-9]*.test.sql; do
   echo "== $t"
-  psql -q -d "$DB" -v ON_ERROR_STOP=1 -tA -f "$t"
+  psql -q -d "$DB" -v ON_ERROR_STOP=1 -v "peer_conn=$CONN" -tA -f "$t"
 done
