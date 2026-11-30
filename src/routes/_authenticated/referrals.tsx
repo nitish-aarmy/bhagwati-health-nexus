@@ -2583,9 +2583,9 @@ function ReferralsPage() {
             summary.
           </p>
         ) : (
-          <div className="grid gap-2 md:grid-cols-2">
+          <ul className="grid gap-2 md:grid-cols-2" aria-label="Saved summaries">
             {savedSummaries.map((entry) => (
-              <div
+              <li
                 key={entry.summary_id}
                 className="neo-inset flex flex-wrap items-center justify-between gap-3 rounded-2xl p-3 text-xs"
               >
@@ -2612,9 +2612,9 @@ function ReferralsPage() {
                 >
                   {activeSummaryId === entry.summary_id ? "Loaded" : "Load into Editor"}
                 </Button>
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
       </section>
 

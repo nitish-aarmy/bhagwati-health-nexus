@@ -54,6 +54,47 @@ import {
 import { guardModuleAccess } from "@/lib/route-guards";
 import { formatDateDMY, formatDateTimeDMY } from "@/lib/utils";
 
+type PrescriptionAppt = {
+  id: string;
+  patient_id: string;
+  scheduled_at: string;
+  prescription?: string | null;
+  doctor_name?: string | null;
+  token_number?: number | null;
+};
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function prescriptionsFor<T extends PrescriptionAppt>(
+  appointments: T[],
+  patientId: string,
+): T[] {
+  if (!patientId) return [];
+  return appointments
+    .filter(
+      (appt) =>
+        appt.patient_id === patientId &&
+        typeof appt.prescription === "string" &&
+        appt.prescription.trim().length > 0,
+    )
+    .sort((a, b) => b.scheduled_at.localeCompare(a.scheduled_at));
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function latestPrescriptionFor<T extends PrescriptionAppt>(
+  appointments: T[],
+  patientId: string,
+): T | null {
+  return prescriptionsFor(appointments, patientId)[0] ?? null;
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function prescriptionRefLabel(appt: PrescriptionAppt): string {
+  const docLabel = appt.doctor_name || "OPD Doctor";
+  const tokenLabel = appt.token_number ? ` (Token #${appt.token_number})` : "";
+  const firstLine = (appt.prescription ?? "").split("\n")[0]?.trim() ?? "";
+  return `${docLabel}${tokenLabel}${firstLine ? ` — ${firstLine}` : ""}`;
+}
+
 export const Route = createFileRoute("/_authenticated/pharmacy")({
   ssr: false,
   beforeLoad: guardModuleAccess("pharmacy"),
@@ -891,17 +932,10 @@ export function PharmacyPage() {
       .sort((a, b) => a.expiry_date.localeCompare(b.expiry_date));
   }, [batches, todayYmd]);
 
-  const patientPrescriptions = useMemo(() => {
-    if (!dispensePatientId) return [];
-    return appointmentList
-      .filter(
-        (appt) =>
-          appt.patient_id === dispensePatientId &&
-          typeof appt.prescription === "string" &&
-          appt.prescription.trim().length > 0,
-      )
-      .sort((a, b) => b.scheduled_at.localeCompare(a.scheduled_at));
-  }, [appointmentList, dispensePatientId]);
+  const patientPrescriptions = useMemo(
+    () => prescriptionsFor(appointmentList, dispensePatientId),
+    [appointmentList, dispensePatientId],
+  );
 
   const selectedPrescriptionAppt = useMemo(() => {
     if (dispenseAppointmentId === "manual") return null;
@@ -1796,8 +1830,11 @@ export function PharmacyPage() {
                 value={dispensePatientId}
                 onValueChange={(val) => {
                   setDispensePatientId(val);
-                  setDispenseAppointmentId("manual");
-                  setDispenseRxRef("");
+                  // Link the patient's latest OPD prescription by default so the
+                  // pharmacist sees what the doctor wrote; "manual" stays available.
+                  const latest = latestPrescriptionFor(appointmentList, val);
+                  setDispenseAppointmentId(latest ? latest.id : "manual");
+                  setDispenseRxRef(latest ? prescriptionRefLabel(latest) : "");
                 }}
               >
                 <SelectTrigger>
@@ -1818,20 +1855,17 @@ export function PharmacyPage() {
               <Select
                 value={dispenseAppointmentId}
                 onValueChange={(val) => {
+                  // Radix's hidden native <select> can emit "" when the value and
+                  // its option appear in the same render; ignore it so the default
+                  // linked prescription is not cleared.
+                  if (!val) return;
                   setDispenseAppointmentId(val);
                   if (val === "manual") {
                     setDispenseRxRef("");
                     return;
                   }
                   const appt = patientPrescriptions.find((a) => a.id === val);
-                  if (appt) {
-                    const docLabel = appt.doctor_name || "OPD Doctor";
-                    const tokenLabel = appt.token_number ? ` (Token #${appt.token_number})` : "";
-                    const firstLine = (appt.prescription ?? "").split("\n")[0]?.trim() ?? "";
-                    setDispenseRxRef(
-                      `${docLabel}${tokenLabel}${firstLine ? ` — ${firstLine}` : ""}`,
-                    );
-                  }
+                  if (appt) setDispenseRxRef(prescriptionRefLabel(appt));
                 }}
               >
                 <SelectTrigger>

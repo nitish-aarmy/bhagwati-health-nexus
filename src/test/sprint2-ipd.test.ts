@@ -457,8 +457,9 @@ describe("Sprint 2 M2: Staff IPD Ward & Bed Allocation Board (US-201)", () => {
 
     const ipdGuard = guardModuleAccess("ipd");
 
-    // Unauthenticated -> redirects to /auth
-    await expect(ipdGuard()).rejects.toMatchObject({ options: { to: "/auth" } });
+    // Unauthenticated -> no user; the _authenticated layout redirects to /auth
+    // after hydration (redirecting in beforeLoad caused a hydration mismatch).
+    await expect(ipdGuard()).resolves.toEqual({ user: null, roles: [] });
 
     // Authenticated Admin -> succeeds
     await supabase.auth.signInWithPassword({

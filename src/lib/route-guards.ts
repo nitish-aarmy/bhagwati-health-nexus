@@ -12,7 +12,8 @@ async function getCurrentUserRoles(userId: string): Promise<AppRole[]> {
 export function guardModuleAccess(module: ModuleKey) {
   return async () => {
     const { data: auth, error: authError } = await supabase.auth.getUser();
-    if (authError || !auth.user) throw redirect({ to: "/auth" });
+    // Signed out: the _authenticated layout redirects to /auth after hydration.
+    if (authError || !auth.user) return { user: null, roles: [] as AppRole[] };
 
     const roles = await getCurrentUserRoles(auth.user.id);
     if (!canAccess(module, roles)) {
