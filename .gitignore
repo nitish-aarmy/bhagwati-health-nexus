@@ -41,3 +41,8 @@ release-final-installer/
 release-packaged/
 final-delivery-*/
 
+
+# Playwright output
+test-results/
+playwright-report/
+blob-report/
