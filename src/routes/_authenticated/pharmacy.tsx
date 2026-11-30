@@ -40,7 +40,7 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
+import { getSupabaseConnectionConfig, supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { recordAudit } from "@/lib/audit";
 import { printChitraInvoiceReceipt, type InvoiceLineItem } from "@/lib/print-documents";
@@ -557,6 +557,39 @@ export async function dispenseMedicineAndSyncInvoice(
     params.paidAmount === undefined
       ? undefined
       : assertFiniteNonNegative(params.paidAmount, "Paid amount");
+
+  // DATA-2: against Postgres the whole dispense (stock lock + decrement,
+  // invoice, payment, dispense row, audit) is one transaction in
+  // public.pharmacy_dispense(). The offline engine below is single-threaded and
+  // keeps its compensating rollback.
+  if (dbClient === supabase && getSupabaseConnectionConfig().mode === "cloud") {
+    const { data, error } = await dbClient.rpc("pharmacy_dispense", {
+      _patient_id: patientId,
+      _inventory_id: inventoryId,
+      _quantity: quantity,
+      _appointment_id: String(params.appointmentId ?? "").trim() || null,
+      _prescription_ref: String(params.prescriptionRef ?? "").trim() || null,
+      _discount: validatedDiscount,
+      _paid_amount: validatedPaid ?? null,
+      _payment_mode: (params.paymentMode ?? "cash").trim() || "cash",
+      _notes: String(params.notes ?? "").trim() || null,
+    });
+    if (error || !data) throw new Error(error?.message || "Dispense failed");
+    const result = data as unknown as Omit<DispenseAndSyncResult, "changeDue">;
+    const totals = result.totals;
+    for (const key of [
+      "subtotal",
+      "tax",
+      "discount",
+      "total",
+      "paid",
+      "balance",
+      "changeDue",
+    ] as const) {
+      totals[key] = Number(totals[key]);
+    }
+    return { ...result, changeDue: totals.changeDue };
+  }
 
   const { data: batch, error: fetchErr } = await dbClient
     .from("pharmacy_inventory")

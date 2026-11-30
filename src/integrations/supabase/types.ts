@@ -896,6 +896,20 @@ export type Database = {
       };
       staff_unlink_patient_account: { Args: { p_patient_id: string }; Returns: undefined };
       claim_my_patient_record: { Args: { p_uhid?: string | null }; Returns: string };
+      pharmacy_dispense: {
+        Args: {
+          _patient_id: string;
+          _inventory_id: string;
+          _quantity: number;
+          _appointment_id?: string | null;
+          _prescription_ref?: string | null;
+          _discount?: number;
+          _paid_amount?: number | null;
+          _payment_mode?: string;
+          _notes?: string | null;
+        };
+        Returns: Json;
+      };
     };
     Enums: {
       app_role:
