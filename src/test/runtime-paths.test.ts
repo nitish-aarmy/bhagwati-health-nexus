@@ -66,8 +66,26 @@ describe("electron packaged runtime path resolution", () => {
     const mainEntry = fs.readFileSync(path.resolve(__dirname, "../../electron/main.cjs"), "utf8");
 
     // Quote-agnostic: Prettier may switch ' to ".
-    expect(mainEntry).toMatch(/const \{ app, BrowserWindow \} = require\(["']electron["']\)/);
+    expect(mainEntry).toMatch(
+      /const \{ app, BrowserWindow(, shell)? \} = require\(["']electron["']\)/,
+    );
     expect(mainEntry).toMatch(/const http = require\(["']http["']\)/);
+  });
+
+  it("keeps the Electron 45 renderer hardening in place", () => {
+    const mainEntry = fs.readFileSync(path.resolve(__dirname, "../../electron/main.cjs"), "utf8");
+
+    expect(mainEntry).toMatch(/sandbox: true/);
+    expect(mainEntry).toMatch(/nodeIntegration: false/);
+    expect(mainEntry).toMatch(/setWindowOpenHandler/);
+    expect(mainEntry).toMatch(/will-navigate/);
+    const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../package.json"), "utf8"));
+    const major = Number(
+      String(pkg.devDependencies.electron)
+        .replace(/^[^0-9]*/, "")
+        .split(".")[0],
+    );
+    expect(major).toBeGreaterThanOrEqual(45);
   });
 
   it("prefers the packaged Nitro runtime before the dev Vite runtime for installed builds", () => {

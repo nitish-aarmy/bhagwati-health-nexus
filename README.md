@@ -26,6 +26,11 @@ clear-text passwords are upgraded automatically on load.
   next sign-in. Signing in with an old published demo password (`Admin@12345`,
   `Patient@12345`) also forces an immediate change.
 
+### Desktop app (Windows)
+
+`npm run electron:build` builds a portable Windows `.exe` (Electron 45). Code signing
+is optional; see `docs/runbooks/DESKTOP_BUILD.md`.
+
 ### Patient Self Registration (Mobile)
 
 - Any new patient can create an account directly from the app using:

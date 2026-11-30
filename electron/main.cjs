@@ -3,7 +3,7 @@ const http = require("http");
 const path = require("path");
 const { spawn } = require("child_process");
 const { pathToFileURL } = require("url");
-const { app, BrowserWindow } = require("electron");
+const { app, BrowserWindow, shell } = require("electron");
 const {
   resolveAppOutputRoot,
   resolveAppRuntimeRoot,
@@ -107,6 +107,9 @@ async function startViteDevServer() {
         FORCE_COLOR: "0",
       },
       stdio: ["ignore", "pipe", "pipe"],
+      // Node 20.12+/22 (Electron 30+) refuse to spawn .cmd files without a
+      // shell on Windows (CVE-2024-27980). Arguments here are fixed, not user input.
+      shell: process.platform === "win32",
     });
 
     viteProcess = child;
@@ -433,11 +436,24 @@ async function createWindow() {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
     },
   });
 
-  mainWindow.webContents.on("console-message", (_event, _level, message) => {
-    console.log(`[renderer] ${message}`);
+  // Electron 35+: console-message passes one details object.
+  mainWindow.webContents.on("console-message", (details) => {
+    console.log(`[renderer] ${details.message}`);
+  });
+  // Only the bundled app may load in this window; external links open in the
+  // system browser, and pop-ups (except about:blank print windows) are refused.
+  const appOrigin = new URL(url).origin;
+  mainWindow.webContents.setWindowOpenHandler(({ url: target }) => {
+    if (target === "about:blank" || target.startsWith(appOrigin)) return { action: "allow" };
+    if (/^https?:\/\//i.test(target)) void shell.openExternal(target);
+    return { action: "deny" };
+  });
+  mainWindow.webContents.on("will-navigate", (event, target) => {
+    if (!target.startsWith(appOrigin)) event.preventDefault();
   });
   mainWindow.webContents.on(
     "did-fail-load",
