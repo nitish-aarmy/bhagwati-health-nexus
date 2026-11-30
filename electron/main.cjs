@@ -1,20 +1,25 @@
-const fs = require('fs/promises')
-const http = require('http')
-const path = require('path')
-const { spawn } = require('child_process')
-const { pathToFileURL } = require('url')
-const { app, BrowserWindow } = require('electron')
-const { resolveAppOutputRoot, resolveAppRuntimeRoot, getAvailablePort, hasBuiltRuntimeOutput } = require('./runtime-paths.cjs')
+const fs = require("fs/promises");
+const http = require("http");
+const path = require("path");
+const { spawn } = require("child_process");
+const { pathToFileURL } = require("url");
+const { app, BrowserWindow } = require("electron");
+const {
+  resolveAppOutputRoot,
+  resolveAppRuntimeRoot,
+  getAvailablePort,
+  hasBuiltRuntimeOutput,
+} = require("./runtime-paths.cjs");
 const {
   isFilesystemAssetRequest,
   shouldServeSpaIndex,
   normalizeBuiltHtmlTemplate,
   readPackagedHtmlShell,
-} = require('./route-fallback.cjs')
+} = require("./route-fallback.cjs");
 
-let viteProcess = null
-let localServer = null
-let mainWindow = null
+let viteProcess = null;
+let localServer = null;
+let mainWindow = null;
 
 // The packaged renderer loads the app from http://127.0.0.1:<port>. Because
 // localStorage (which backs the entire local database, auth session and saved
@@ -22,266 +27,279 @@ let mainWindow = null
 // stable, deterministic port across launches. A random port would make every
 // restart look like a brand-new browser with empty storage — patients,
 // discharge drafts and the sign-in session would all appear to "disappear".
-const PREFERRED_SERVER_PORTS = [4173, 4174, 4175, 4176, 4177, 4178, 4179, 4180]
+const PREFERRED_SERVER_PORTS = [4173, 4174, 4175, 4176, 4177, 4178, 4179, 4180];
 
 async function listenOnStablePort(server) {
-  let lastError = null
+  let lastError = null;
   for (const port of PREFERRED_SERVER_PORTS) {
     try {
       await new Promise((resolve, reject) => {
         const onError = (error) => {
-          server.removeListener('listening', onListening)
-          reject(error)
-        }
+          server.removeListener("listening", onListening);
+          reject(error);
+        };
         const onListening = () => {
-          server.removeListener('error', onError)
-          resolve()
-        }
-        server.once('error', onError)
-        server.once('listening', onListening)
-        server.listen(port, '127.0.0.1')
-      })
-      const address = server.address()
-      return typeof address === 'object' && address ? address.port : port
+          server.removeListener("error", onError);
+          resolve();
+        };
+        server.once("error", onError);
+        server.once("listening", onListening);
+        server.listen(port, "127.0.0.1");
+      });
+      const address = server.address();
+      return typeof address === "object" && address ? address.port : port;
     } catch (error) {
-      lastError = error
+      lastError = error;
       // Port busy (e.g. a previous instance still shutting down); try the next.
     }
   }
-  throw lastError || new Error('Unable to bind a stable local port for Bhagwati Health Nexus.')
+  throw lastError || new Error("Unable to bind a stable local port for Bhagwati Health Nexus.");
 }
 
 function resolveProjectSourceRoot() {
   const projectRoot = resolveAppRuntimeRoot({
     appIsPackaged: app.isPackaged,
-    projectRoot: path.join(__dirname, '..'),
+    projectRoot: path.join(__dirname, ".."),
     resourcesPath: process.resourcesPath,
-    fsImpl: require('fs'),
-  })
-  return path.join(projectRoot, 'src')
+    fsImpl: require("fs"),
+  });
+  return path.join(projectRoot, "src");
 }
 
 function stopViteServer() {
   if (viteProcess && !viteProcess.killed) {
-    viteProcess.kill('SIGTERM')
-    viteProcess = null
+    viteProcess.kill("SIGTERM");
+    viteProcess = null;
   }
 }
 
 async function startViteDevServer() {
   const projectRoot = resolveAppRuntimeRoot({
     appIsPackaged: app.isPackaged,
-    projectRoot: path.join(__dirname, '..'),
+    projectRoot: path.join(__dirname, ".."),
     resourcesPath: process.resourcesPath,
-    fsImpl: require('fs'),
-  })
-  const port = await getAvailablePort(4173)
-  const localVitePath = path.join(projectRoot, 'node_modules', '.bin', process.platform === 'win32' ? 'vite.cmd' : 'vite')
-  const useLocalBinary = require('fs').existsSync(localVitePath)
+    fsImpl: require("fs"),
+  });
+  const port = await getAvailablePort(4173);
+  const localVitePath = path.join(
+    projectRoot,
+    "node_modules",
+    ".bin",
+    process.platform === "win32" ? "vite.cmd" : "vite",
+  );
+  const useLocalBinary = require("fs").existsSync(localVitePath);
 
   return new Promise((resolve, reject) => {
-    const spawnTarget = useLocalBinary ? localVitePath : process.platform === 'win32' ? 'npx.cmd' : 'npx'
+    const spawnTarget = useLocalBinary
+      ? localVitePath
+      : process.platform === "win32"
+        ? "npx.cmd"
+        : "npx";
     const spawnArgs = useLocalBinary
-      ? ['--host', '127.0.0.1', '--port', String(port)]
-      : ['vite', 'dev', '--host', '127.0.0.1', '--port', String(port)]
+      ? ["--host", "127.0.0.1", "--port", String(port)]
+      : ["vite", "dev", "--host", "127.0.0.1", "--port", String(port)];
 
     const child = spawn(spawnTarget, spawnArgs, {
       cwd: projectRoot,
       env: {
         ...process.env,
-        BROWSER: 'none',
-        FORCE_COLOR: '0',
+        BROWSER: "none",
+        FORCE_COLOR: "0",
       },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
+      stdio: ["ignore", "pipe", "pipe"],
+    });
 
-    viteProcess = child
-    let settled = false
+    viteProcess = child;
+    let settled = false;
 
     const finish = (callback, value) => {
       if (!settled) {
-        settled = true
-        callback(value)
+        settled = true;
+        callback(value);
       }
-    }
+    };
 
     const handleOutput = (chunk) => {
-      const text = chunk.toString()
-      process.stdout.write(`[vite] ${text}`)
-      const match = text.match(/https?:\/\/127\.0\.0\.1:(\d+)/i) || text.match(/https?:\/\/localhost:(\d+)/i)
+      const text = chunk.toString();
+      process.stdout.write(`[vite] ${text}`);
+      const match =
+        text.match(/https?:\/\/127\.0\.0\.1:(\d+)/i) || text.match(/https?:\/\/localhost:(\d+)/i);
       if (match) {
-        finish(resolve, Number(match[1]))
+        finish(resolve, Number(match[1]));
       }
-    }
+    };
 
-    child.stdout.on('data', handleOutput)
-    child.stderr.on('data', handleOutput)
+    child.stdout.on("data", handleOutput);
+    child.stderr.on("data", handleOutput);
 
-    child.on('error', (error) => {
-      finish(reject, error)
-    })
+    child.on("error", (error) => {
+      finish(reject, error);
+    });
 
-    child.on('exit', (code) => {
+    child.on("exit", (code) => {
       if (!settled && code !== 0) {
-        finish(reject, new Error(`Vite dev server exited with code ${code}`))
+        finish(reject, new Error(`Vite dev server exited with code ${code}`));
       }
-    })
-  })
+    });
+  });
 }
 
 async function startLocalServer() {
   const outputRoot = resolveAppOutputRoot({
     appIsPackaged: app.isPackaged,
-    projectRoot: path.join(__dirname, '..'),
+    projectRoot: path.join(__dirname, ".."),
     resourcesPath: process.resourcesPath,
-  })
+  });
   const appRuntimeRoot = resolveAppRuntimeRoot({
     appIsPackaged: app.isPackaged,
-    projectRoot: path.join(__dirname, '..'),
+    projectRoot: path.join(__dirname, ".."),
     resourcesPath: process.resourcesPath,
-    fsImpl: require('fs'),
-  })
+    fsImpl: require("fs"),
+  });
   const serverModuleCandidates = [
-    path.join(outputRoot, 'server', 'index.mjs'),
-    path.join(outputRoot, 'dist-electron', 'server', 'index.mjs'),
-    path.join(outputRoot, '.output', 'server', 'index.mjs'),
-    path.join(outputRoot, '..', 'app.asar.unpacked', 'dist-electron', 'server', 'index.mjs'),
-    path.join(outputRoot, '..', 'app.asar.unpacked', 'server', 'index.mjs'),
-    path.join(outputRoot, '..', 'app.asar', 'dist-electron', 'server', 'index.mjs'),
-  ].filter((candidate) => require('fs').existsSync(candidate))
-  const serverModulePath = serverModuleCandidates[0]
+    path.join(outputRoot, "server", "index.mjs"),
+    path.join(outputRoot, "dist-electron", "server", "index.mjs"),
+    path.join(outputRoot, ".output", "server", "index.mjs"),
+    path.join(outputRoot, "..", "app.asar.unpacked", "dist-electron", "server", "index.mjs"),
+    path.join(outputRoot, "..", "app.asar.unpacked", "server", "index.mjs"),
+    path.join(outputRoot, "..", "app.asar", "dist-electron", "server", "index.mjs"),
+  ].filter((candidate) => require("fs").existsSync(candidate));
+  const serverModulePath = serverModuleCandidates[0];
   if (!serverModulePath) {
-    throw new Error(`Unable to locate Nitro server bundle in packaged app output: ${outputRoot}`)
+    throw new Error(`Unable to locate Nitro server bundle in packaged app output: ${outputRoot}`);
   }
-  const serverModule = await import(pathToFileURL(serverModulePath).href)
-  const fetchHandler = serverModule.default.fetch.bind(serverModule.default)
+  const serverModule = await import(pathToFileURL(serverModulePath).href);
+  const fetchHandler = serverModule.default.fetch.bind(serverModule.default);
   const publicRootCandidates = [
-    path.join(outputRoot, 'public'),
-    path.join(outputRoot, '..', 'public'),
-    path.join(outputRoot, '.output', 'public'),
-    path.join(outputRoot, 'dist-electron', 'public'),
-    path.join(appRuntimeRoot, 'public'),
-    path.join(appRuntimeRoot, 'dist-electron', 'public'),
-    path.join(appRuntimeRoot, '.output', 'public'),
-  ].filter((candidate) => require('fs').existsSync(candidate))
-  const publicRoot = publicRootCandidates[0] || path.join(outputRoot, 'public') || path.join(appRuntimeRoot, 'public')
+    path.join(outputRoot, "public"),
+    path.join(outputRoot, "..", "public"),
+    path.join(outputRoot, ".output", "public"),
+    path.join(outputRoot, "dist-electron", "public"),
+    path.join(appRuntimeRoot, "public"),
+    path.join(appRuntimeRoot, "dist-electron", "public"),
+    path.join(appRuntimeRoot, ".output", "public"),
+  ].filter((candidate) => require("fs").existsSync(candidate));
+  const publicRoot =
+    publicRootCandidates[0] ||
+    path.join(outputRoot, "public") ||
+    path.join(appRuntimeRoot, "public");
 
   async function serveAsset(request) {
-    if (request.method !== 'GET' && request.method !== 'HEAD') return null
+    if (request.method !== "GET" && request.method !== "HEAD") return null;
 
-    const pathname = new URL(request.url || '/', 'http://127.0.0.1').pathname
-    if (pathname.includes('..')) return null
-    if (!isFilesystemAssetRequest(pathname, app.isPackaged)) return null
+    const pathname = new URL(request.url || "/", "http://127.0.0.1").pathname;
+    if (pathname.includes("..")) return null;
+    if (!isFilesystemAssetRequest(pathname, app.isPackaged)) return null;
 
     const candidateRoots = Array.from(
       new Set([
         publicRoot,
-        path.join(outputRoot, 'public'),
+        path.join(outputRoot, "public"),
         outputRoot,
         appRuntimeRoot,
-        path.join(appRuntimeRoot, 'public'),
-        path.join(appRuntimeRoot, 'dist-electron'),
-        path.join(appRuntimeRoot, '.output'),
-        path.join(outputRoot, 'dist-electron'),
+        path.join(appRuntimeRoot, "public"),
+        path.join(appRuntimeRoot, "dist-electron"),
+        path.join(appRuntimeRoot, ".output"),
+        path.join(outputRoot, "dist-electron"),
       ]),
-    )
-    const assetCandidates = []
+    );
+    const assetCandidates = [];
 
-    if (pathname !== '/') {
-      const relativePath = pathname.replace(/^\/+/, '')
+    if (pathname !== "/") {
+      const relativePath = pathname.replace(/^\/+/, "");
       for (const candidateRoot of candidateRoots) {
-        const candidate = path.resolve(candidateRoot, relativePath)
-        const safeBase = path.resolve(candidateRoot)
+        const candidate = path.resolve(candidateRoot, relativePath);
+        const safeBase = path.resolve(candidateRoot);
         if (candidate.startsWith(safeBase) && candidate !== safeBase) {
-          assetCandidates.push(candidate)
+          assetCandidates.push(candidate);
         }
       }
     }
 
     for (const assetPath of assetCandidates) {
       try {
-        const asset = await fs.readFile(assetPath)
-        const extension = path.extname(assetPath).toLowerCase()
+        const asset = await fs.readFile(assetPath);
+        const extension = path.extname(assetPath).toLowerCase();
         const contentTypes = {
-          '.css': 'text/css; charset=utf-8',
-          '.html': 'text/html; charset=utf-8',
-          '.js': 'text/javascript; charset=utf-8',
-          '.mjs': 'text/javascript; charset=utf-8',
-          '.ts': 'text/javascript; charset=utf-8',
-          '.tsx': 'text/javascript; charset=utf-8',
-          '.json': 'application/json; charset=utf-8',
-          '.map': 'application/json; charset=utf-8',
-          '.png': 'image/png',
-          '.svg': 'image/svg+xml',
-          '.woff': 'font/woff',
-          '.woff2': 'font/woff2',
-        }
+          ".css": "text/css; charset=utf-8",
+          ".html": "text/html; charset=utf-8",
+          ".js": "text/javascript; charset=utf-8",
+          ".mjs": "text/javascript; charset=utf-8",
+          ".ts": "text/javascript; charset=utf-8",
+          ".tsx": "text/javascript; charset=utf-8",
+          ".json": "application/json; charset=utf-8",
+          ".map": "application/json; charset=utf-8",
+          ".png": "image/png",
+          ".svg": "image/svg+xml",
+          ".woff": "font/woff",
+          ".woff2": "font/woff2",
+        };
         return new Response(asset, {
           status: 200,
           headers: {
-            'content-type': contentTypes[extension] || 'application/octet-stream',
-            'cache-control': 'no-cache',
+            "content-type": contentTypes[extension] || "application/octet-stream",
+            "cache-control": "no-cache",
           },
-        })
+        });
       } catch (error) {
-        if (error.code !== 'ENOENT') throw error
+        if (error.code !== "ENOENT") throw error;
       }
     }
 
-    return null
+    return null;
   }
 
   const env = {
     ASSETS: {
       async fetch(request) {
-        return serveAsset(request)
+        return serveAsset(request);
       },
     },
-  }
+  };
 
   const server = http.createServer(async (request, response) => {
     try {
-      const pathname = new URL(request.url || '/', 'http://127.0.0.1').pathname
-      if (pathname !== '/' && pathname.includes('..')) {
-        response.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' })
-        response.end('Invalid asset request.')
-        return
+      const pathname = new URL(request.url || "/", "http://127.0.0.1").pathname;
+      if (pathname !== "/" && pathname.includes("..")) {
+        response.writeHead(400, { "content-type": "text/plain; charset=utf-8" });
+        response.end("Invalid asset request.");
+        return;
       }
 
-      const assetResponse = await serveAsset(request)
+      const assetResponse = await serveAsset(request);
       if (assetResponse) {
-        response.writeHead(assetResponse.status, Object.fromEntries(assetResponse.headers))
-        response.end(Buffer.from(await assetResponse.arrayBuffer()))
-        return
+        response.writeHead(assetResponse.status, Object.fromEntries(assetResponse.headers));
+        response.end(Buffer.from(await assetResponse.arrayBuffer()));
+        return;
       }
 
-      const host = request.headers.host || '127.0.0.1'
-      const chunks = []
-      for await (const chunk of request) chunks.push(chunk)
-      const body = chunks.length > 0 ? Buffer.concat(chunks) : undefined
-      const headers = new Headers()
+      const host = request.headers.host || "127.0.0.1";
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const body = chunks.length > 0 ? Buffer.concat(chunks) : undefined;
+      const headers = new Headers();
       for (const [name, value] of Object.entries(request.headers)) {
-        if (value) headers.set(name, Array.isArray(value) ? value.join(', ') : value)
+        if (value) headers.set(name, Array.isArray(value) ? value.join(", ") : value);
       }
 
       if (app.isPackaged && shouldServeSpaIndex(pathname, true)) {
         const indexCandidates = [
-          path.join(outputRoot, 'public', 'index.html'),
-          path.join(outputRoot, '..', 'public', 'index.html'),
-          path.join(outputRoot, 'dist-electron', 'public', 'index.html'),
-          path.join(outputRoot, 'public', 'index.html'),
-          path.join(appRuntimeRoot, 'public', 'index.html'),
-          path.join(appRuntimeRoot, 'dist-electron', 'public', 'index.html'),
-          path.join(outputRoot, 'index.html'),
-          path.join(outputRoot, '..', 'index.html'),
-          path.join(appRuntimeRoot, 'index.html'),
-        ]
+          path.join(outputRoot, "public", "index.html"),
+          path.join(outputRoot, "..", "public", "index.html"),
+          path.join(outputRoot, "dist-electron", "public", "index.html"),
+          path.join(outputRoot, "public", "index.html"),
+          path.join(appRuntimeRoot, "public", "index.html"),
+          path.join(appRuntimeRoot, "dist-electron", "public", "index.html"),
+          path.join(outputRoot, "index.html"),
+          path.join(outputRoot, "..", "index.html"),
+          path.join(appRuntimeRoot, "index.html"),
+        ];
 
-        const packagedShell = readPackagedHtmlShell('', indexCandidates, publicRoot, true)
+        const packagedShell = readPackagedHtmlShell("", indexCandidates, publicRoot, true);
         if (packagedShell) {
-          response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-          response.end(Buffer.from(packagedShell, 'utf-8'))
-          return
+          response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+          response.end(Buffer.from(packagedShell, "utf-8"));
+          return;
         }
       }
 
@@ -289,163 +307,173 @@ async function startLocalServer() {
         new Request(`http://${host}${request.url}`, {
           method: request.method,
           headers,
-          body: request.method === 'GET' || request.method === 'HEAD' ? undefined : body,
+          body: request.method === "GET" || request.method === "HEAD" ? undefined : body,
         }),
         env,
         {
           waitUntil() {},
         },
-      )
+      );
 
       if (webResponse.status < 400) {
-        console.log(`[server] ${request.method} ${request.url} -> ${webResponse.status}`)
-        const contentType = webResponse.headers.get('content-type') || ''
-        const rawText = await webResponse.text()
-        const finalBody = contentType.includes('text/html')
+        console.log(`[server] ${request.method} ${request.url} -> ${webResponse.status}`);
+        const contentType = webResponse.headers.get("content-type") || "";
+        const rawText = await webResponse.text();
+        const finalBody = contentType.includes("text/html")
           ? normalizeBuiltHtmlTemplate(rawText, publicRoot, app.isPackaged)
-          : rawText
+          : rawText;
 
-        response.writeHead(webResponse.status, Object.fromEntries(webResponse.headers))
-        response.end(Buffer.from(finalBody, 'utf-8'))
-        return
+        response.writeHead(webResponse.status, Object.fromEntries(webResponse.headers));
+        response.end(Buffer.from(finalBody, "utf-8"));
+        return;
       }
 
       if (shouldServeSpaIndex(pathname, app.isPackaged)) {
         const indexCandidates = app.isPackaged
           ? [
-              path.join(outputRoot, 'public', 'index.html'),
-              path.join(outputRoot, '..', 'public', 'index.html'),
-              path.join(outputRoot, 'dist-electron', 'public', 'index.html'),
-              path.join(appRuntimeRoot, 'public', 'index.html'),
+              path.join(outputRoot, "public", "index.html"),
+              path.join(outputRoot, "..", "public", "index.html"),
+              path.join(outputRoot, "dist-electron", "public", "index.html"),
+              path.join(appRuntimeRoot, "public", "index.html"),
             ]
           : [
-              path.join(appRuntimeRoot, 'index.html'),
-              path.join(appRuntimeRoot, 'public', 'index.html'),
-              path.join(outputRoot, 'index.html'),
-              path.join(outputRoot, '..', 'index.html'),
-              path.join(outputRoot, 'public', 'index.html'),
-              path.join(outputRoot, '..', 'public', 'index.html'),
-            ]
+              path.join(appRuntimeRoot, "index.html"),
+              path.join(appRuntimeRoot, "public", "index.html"),
+              path.join(outputRoot, "index.html"),
+              path.join(outputRoot, "..", "index.html"),
+              path.join(outputRoot, "public", "index.html"),
+              path.join(outputRoot, "..", "public", "index.html"),
+            ];
 
         for (const indexPath of indexCandidates) {
           try {
-            const candidate = await fs.readFile(indexPath)
-            const htmlText = normalizeBuiltHtmlTemplate(candidate.toString('utf-8'), publicRoot, app.isPackaged)
-            response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-            response.end(Buffer.from(htmlText, 'utf-8'))
-            return
+            const candidate = await fs.readFile(indexPath);
+            const htmlText = normalizeBuiltHtmlTemplate(
+              candidate.toString("utf-8"),
+              publicRoot,
+              app.isPackaged,
+            );
+            response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+            response.end(Buffer.from(htmlText, "utf-8"));
+            return;
           } catch (error) {
-            if (error && error.code !== 'ENOENT') {
-              throw error
+            if (error && error.code !== "ENOENT") {
+              throw error;
             }
           }
         }
       }
 
-      console.log(`[server] ${request.method} ${request.url} -> ${webResponse.status}`)
-      response.writeHead(webResponse.status, Object.fromEntries(webResponse.headers))
-      response.end(Buffer.from(await webResponse.arrayBuffer()))
+      console.log(`[server] ${request.method} ${request.url} -> ${webResponse.status}`);
+      response.writeHead(webResponse.status, Object.fromEntries(webResponse.headers));
+      response.end(Buffer.from(await webResponse.arrayBuffer()));
     } catch (error) {
-      console.error(error)
-      response.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' })
-      response.end('Bhagwati Health Nexus could not start.')
+      console.error(error);
+      response.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
+      response.end("Bhagwati Health Nexus could not start.");
     }
-  })
+  });
 
-  const boundPort = await listenOnStablePort(server)
-  return { server, port: boundPort }
+  const boundPort = await listenOnStablePort(server);
+  return { server, port: boundPort };
 }
 
 async function createWindow() {
-  let url = 'http://127.0.0.1:4173/'
+  let url = "http://127.0.0.1:4173/";
   const outputRoot = resolveAppOutputRoot({
     appIsPackaged: app.isPackaged,
-    projectRoot: path.join(__dirname, '..'),
+    projectRoot: path.join(__dirname, ".."),
     resourcesPath: process.resourcesPath,
-  })
+  });
   const hasBuiltServer = hasBuiltRuntimeOutput({
     appIsPackaged: app.isPackaged,
-    projectRoot: path.join(__dirname, '..'),
+    projectRoot: path.join(__dirname, ".."),
     resourcesPath: process.resourcesPath,
-    fsImpl: require('fs'),
-  })
+    fsImpl: require("fs"),
+  });
   const packagedRuntimeRoot = resolveAppRuntimeRoot({
     appIsPackaged: true,
-    projectRoot: path.join(__dirname, '..'),
+    projectRoot: path.join(__dirname, ".."),
     resourcesPath: process.resourcesPath,
-    fsImpl: require('fs'),
-  })
+    fsImpl: require("fs"),
+  });
   const packagedRuntimeHasVite = packagedRuntimeRoot
-    ? require('fs').existsSync(path.join(packagedRuntimeRoot, 'node_modules', 'vite'))
-    : false
-  const forceDevRuntime = process.argv.includes('--dev-runtime')
-  const shouldUseBuiltRuntime = hasBuiltServer && !forceDevRuntime
+    ? require("fs").existsSync(path.join(packagedRuntimeRoot, "node_modules", "vite"))
+    : false;
+  const forceDevRuntime = process.argv.includes("--dev-runtime");
+  const shouldUseBuiltRuntime = hasBuiltServer && !forceDevRuntime;
 
   if (shouldUseBuiltRuntime) {
     if (!localServer) {
-      localServer = await startLocalServer()
+      localServer = await startLocalServer();
     }
-    url = `http://127.0.0.1:${localServer.port}${process.argv.includes('--open-referrals') ? '/referrals' : '/'}`
+    url = `http://127.0.0.1:${localServer.port}${process.argv.includes("--open-referrals") ? "/referrals" : "/"}`;
   } else {
-    const port = await startViteDevServer()
-    url = `http://127.0.0.1:${port}${process.argv.includes('--open-referrals') ? '/referrals' : '/'}`
+    const port = await startViteDevServer();
+    url = `http://127.0.0.1:${port}${process.argv.includes("--open-referrals") ? "/referrals" : "/"}`;
   }
 
-  const gotTheLock = app.requestSingleInstanceLock()
+  const gotTheLock = app.requestSingleInstanceLock();
   if (!gotTheLock) {
-    app.quit()
-    return
+    app.quit();
+    return;
   }
 
-  app.on('second-instance', () => {
+  app.on("second-instance", () => {
     if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      mainWindow.focus()
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
     }
-  })
+  });
 
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
     webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
+      preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
     },
-  })
+  });
 
-  mainWindow.webContents.on('console-message', (_event, _level, message) => {
-    console.log(`[renderer] ${message}`)
-  })
-  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
-    console.error(`[renderer] load failed ${errorCode}: ${errorDescription} (${validatedURL})`)
-  })
-  mainWindow.webContents.on('did-finish-load', () => {
-    console.log('[renderer] load finished')
-  })
-  mainWindow.on('closed', () => {
+  mainWindow.webContents.on("console-message", (_event, _level, message) => {
+    console.log(`[renderer] ${message}`);
+  });
+  mainWindow.webContents.on(
+    "did-fail-load",
+    (_event, errorCode, errorDescription, validatedURL) => {
+      console.error(`[renderer] load failed ${errorCode}: ${errorDescription} (${validatedURL})`);
+    },
+  );
+  mainWindow.webContents.on("did-finish-load", () => {
+    console.log("[renderer] load finished");
+  });
+  mainWindow.on("closed", () => {
     if (localServer) {
-      const closeTarget = localServer.server || localServer
-      if (closeTarget && typeof closeTarget.close === 'function') {
-        closeTarget.close()
+      const closeTarget = localServer.server || localServer;
+      if (closeTarget && typeof closeTarget.close === "function") {
+        closeTarget.close();
       }
-      localServer = null
+      localServer = null;
     }
-    stopViteServer()
-  })
+    stopViteServer();
+  });
 
-  mainWindow.loadURL(url)
+  mainWindow.loadURL(url);
 }
 
-app.whenReady().then(createWindow).catch((error) => {
-  console.error('Failed to start Bhagwati Health Nexus:', error)
-  app.quit()
-})
+app
+  .whenReady()
+  .then(createWindow)
+  .catch((error) => {
+    console.error("Failed to start Bhagwati Health Nexus:", error);
+    app.quit();
+  });
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit()
-})
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") app.quit();
+});
 
-app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) createWindow()
-})
+app.on("activate", () => {
+  if (BrowserWindow.getAllWindows().length === 0) createWindow();
+});

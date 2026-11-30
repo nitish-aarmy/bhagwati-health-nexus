@@ -1,15 +1,7 @@
 import { ReactNode, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { HOSPITAL_INFO } from "@/lib/data";
-import {
-  LayoutDashboard,
-  FlaskConical,
-  Users,
-  FileText,
-  Menu,
-  X,
-  Activity,
-} from "lucide-react";
+import { LayoutDashboard, FlaskConical, Users, FileText, Menu, X, Activity } from "lucide-react";
 
 const navItems = [
   { path: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -49,16 +41,10 @@ export default function Layout({ children }: { children: ReactNode }) {
         <div className="neo-flat p-5 mb-8 text-center">
           <div className="flex items-center justify-center gap-2 mb-2">
             <Activity className="text-primary" size={28} />
-            <h1 className="font-heading font-bold text-lg text-foreground">
-              {HOSPITAL_INFO.name}
-            </h1>
+            <h1 className="font-heading font-bold text-lg text-foreground">{HOSPITAL_INFO.name}</h1>
           </div>
-          <p className="text-xs text-muted-foreground font-medium">
-            {HOSPITAL_INFO.tagline}
-          </p>
-          <p className="text-[10px] text-muted-foreground mt-1">
-            {HOSPITAL_INFO.address}
-          </p>
+          <p className="text-xs text-muted-foreground font-medium">{HOSPITAL_INFO.tagline}</p>
+          <p className="text-[10px] text-muted-foreground mt-1">{HOSPITAL_INFO.address}</p>
         </div>
 
         {/* Nav */}
@@ -84,9 +70,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="neo-concave p-4 text-center">
-          <p className="text-[10px] text-muted-foreground">
-            Bhagwati Hospital Nexus
-          </p>
+          <p className="text-[10px] text-muted-foreground">Bhagwati Hospital Nexus</p>
           <p className="text-[10px] text-muted-foreground">Pathology System v1.0</p>
         </div>
       </aside>
@@ -95,10 +79,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       <main className="flex-1 min-h-screen">
         {/* Top bar */}
         <header className="p-4 lg:p-6 flex items-center gap-4">
-          <button
-            className="lg:hidden neo-btn p-3"
-            onClick={() => setSidebarOpen(true)}
-          >
+          <button className="lg:hidden neo-btn p-3" onClick={() => setSidebarOpen(true)}>
             <Menu size={20} />
           </button>
           <div className="flex-1" />

@@ -36,10 +36,16 @@ export function PatientShell({ children }: { children: ReactNode }) {
 
         <div className="grid gap-6 lg:grid-cols-[300px_1fr]">
           <aside className="neo self-start p-4">
-            <p className="mb-3 text-xs uppercase tracking-wide text-muted-foreground">Patient profile</p>
+            <p className="mb-3 text-xs uppercase tracking-wide text-muted-foreground">
+              Patient profile
+            </p>
             <div className="neo-inset p-3">
-              <p className="truncate text-sm font-semibold">{profile?.full_name || user?.email || "Patient"}</p>
-              <p className="mt-1 text-xs text-muted-foreground">Self-service care and billing console</p>
+              <p className="truncate text-sm font-semibold">
+                {profile?.full_name || user?.email || "Patient"}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Self-service care and billing console
+              </p>
             </div>
 
             <nav className="mt-4 space-y-2">

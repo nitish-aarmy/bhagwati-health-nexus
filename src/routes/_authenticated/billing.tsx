@@ -67,7 +67,10 @@ function BillingPage() {
     0,
   );
 
-  const subtotalDraft = lineItems.reduce((sum, item) => sum + Math.max(Number(item.amount) || 0, 0), 0);
+  const subtotalDraft = lineItems.reduce(
+    (sum, item) => sum + Math.max(Number(item.amount) || 0, 0),
+    0,
+  );
   const discountDraft = Math.max(Number(discountInput) || 0, 0);
   const netDraft = Math.max(subtotalDraft - discountDraft, 0);
 
@@ -248,7 +251,9 @@ function BillingPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label className="text-xs text-muted-foreground">Quick Add Hospital Services</Label>
+                  <Label className="text-xs text-muted-foreground">
+                    Quick Add Hospital Services
+                  </Label>
                   <div className="flex flex-wrap gap-1.5">
                     {CHITRA_BILL_PRESETS.map((preset) => (
                       <Button
@@ -280,7 +285,10 @@ function BillingPage() {
                   </div>
                   <div className="space-y-2 rounded-xl border border-border/60 bg-muted/20 p-3">
                     {lineItems.map((item, index) => (
-                      <div key={index} className="grid grid-cols-[1fr_110px_auto] items-center gap-2">
+                      <div
+                        key={index}
+                        className="grid grid-cols-[1fr_110px_auto] items-center gap-2"
+                      >
                         <Input
                           value={item.description}
                           placeholder="Service / Test / Ward charge"
@@ -291,7 +299,9 @@ function BillingPage() {
                           type="number"
                           min="0"
                           value={item.amount}
-                          onChange={(e) => updateLineItem(index, { amount: Number(e.target.value) })}
+                          onChange={(e) =>
+                            updateLineItem(index, { amount: Number(e.target.value) })
+                          }
                           required
                         />
                         <Button
@@ -312,7 +322,11 @@ function BillingPage() {
                 <div className="grid grid-cols-3 gap-3">
                   <div className="space-y-2">
                     <Label>Subtotal</Label>
-                    <Input value={formatCurrency(subtotalDraft)} readOnly className="bg-muted/40 font-semibold" />
+                    <Input
+                      value={formatCurrency(subtotalDraft)}
+                      readOnly
+                      className="bg-muted/40 font-semibold"
+                    />
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="discount">Discount (INR)</Label>
@@ -342,7 +356,8 @@ function BillingPage() {
 
                 <div className="flex items-center justify-between rounded-xl bg-muted/40 px-3 py-2 text-xs">
                   <span>
-                    Net Payable: <b className="text-sm text-foreground">{formatCurrency(netDraft)}</b>
+                    Net Payable:{" "}
+                    <b className="text-sm text-foreground">{formatCurrency(netDraft)}</b>
                   </span>
                   <span>
                     Balance Due:{" "}
@@ -384,7 +399,10 @@ function BillingPage() {
       {isLoading ? (
         <p className="text-sm text-muted-foreground">Loading invoices…</p>
       ) : invoices.length === 0 ? (
-        <EmptyState title="No invoices yet" description="Generate the first invoice to start the cashbook." />
+        <EmptyState
+          title="No invoices yet"
+          description="Generate the first invoice to start the cashbook."
+        />
       ) : (
         <div className="neo overflow-x-auto">
           <table className="w-full text-sm">
@@ -417,7 +435,9 @@ function BillingPage() {
                     <td className="px-4 py-3 font-medium">{formatCurrency(Number(i.total))}</td>
                     <td className="px-4 py-3">{formatCurrency(Number(i.paid_amount))}</td>
                     <td className="px-4 py-3">
-                      <Badge variant={i.status === "paid" ? "default" : "secondary"}>{i.status}</Badge>
+                      <Badge variant={i.status === "paid" ? "default" : "secondary"}>
+                        {i.status}
+                      </Badge>
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="flex justify-end gap-1.5">

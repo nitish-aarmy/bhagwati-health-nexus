@@ -137,7 +137,11 @@ function PatientsPage() {
                 <Field name="age" label="Age" type="number" />
                 <Field name="gender" label="Gender" defaultValue="female" />
                 <Field name="blood_group" label="Blood group" />
-                <Field name="lead_source" label="Lead source" placeholder="Walk-in / Referral / Camp" />
+                <Field
+                  name="lead_source"
+                  label="Lead source"
+                  placeholder="Walk-in / Referral / Camp"
+                />
                 <Field name="referring_doctor" label="Referring doctor" />
                 <Field name="allergies" label="Known allergies" />
                 <div className="space-y-2 sm:col-span-2">
@@ -169,7 +173,10 @@ function PatientsPage() {
       {isLoading ? (
         <p className="text-sm text-muted-foreground">Loading registry…</p>
       ) : (data ?? []).length === 0 ? (
-        <EmptyState title="No patients found" description="Register the first patient to start building the medical timeline." />
+        <EmptyState
+          title="No patients found"
+          description="Register the first patient to start building the medical timeline."
+        />
       ) : (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {(data ?? []).map((p) => (

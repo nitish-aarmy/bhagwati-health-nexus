@@ -5,7 +5,12 @@ import path from "node:path";
 
 import { isDesktopElectronRuntime } from "../bootstrap";
 
-const { resolveAppOutputRoot, resolveAppRuntimeRoot, getAvailablePort, hasBuiltRuntimeOutput } = require("../../electron/runtime-paths.cjs");
+const {
+  resolveAppOutputRoot,
+  resolveAppRuntimeRoot,
+  getAvailablePort,
+  hasBuiltRuntimeOutput,
+} = require("../../electron/runtime-paths.cjs");
 
 describe("electron packaged runtime path resolution", () => {
   it("prefers the unpacked app output when the packaged install uses the resources/app layout", () => {
@@ -38,7 +43,11 @@ describe("electron packaged runtime path resolution", () => {
     const appAsarUnpackedRoot = path.join(resourcesRoot, "app.asar.unpacked");
 
     fs.mkdirSync(path.join(appAsarUnpackedRoot, "src"), { recursive: true });
-    fs.writeFileSync(path.join(appAsarUnpackedRoot, "src", "main.tsx"), "export default true;", "utf8");
+    fs.writeFileSync(
+      path.join(appAsarUnpackedRoot, "src", "main.tsx"),
+      "export default true;",
+      "utf8",
+    );
     fs.mkdirSync(path.join(appAsarRoot, "src"), { recursive: true });
     fs.writeFileSync(path.join(appAsarRoot, "src", "main.tsx"), "export default true;", "utf8");
 
@@ -74,14 +83,20 @@ describe("electron packaged runtime path resolution", () => {
     const distRoot = path.join(appRoot, "dist-electron");
 
     fs.mkdirSync(path.join(distRoot, "server"), { recursive: true });
-    fs.writeFileSync(path.join(distRoot, "server", "index.mjs"), "export default { fetch() {} };", "utf8");
+    fs.writeFileSync(
+      path.join(distRoot, "server", "index.mjs"),
+      "export default { fetch() {} };",
+      "utf8",
+    );
 
-    expect(hasBuiltRuntimeOutput({
-      appIsPackaged: false,
-      projectRoot: tempRoot,
-      resourcesPath: resourcesRoot,
-      fsImpl: fs,
-    })).toBe(true);
+    expect(
+      hasBuiltRuntimeOutput({
+        appIsPackaged: false,
+        projectRoot: tempRoot,
+        resourcesPath: resourcesRoot,
+        fsImpl: fs,
+      }),
+    ).toBe(true);
   });
 
   it("handles HTML routes through the Nitro fetch handler before falling back to the template shell", () => {
@@ -97,11 +112,13 @@ describe("electron packaged runtime path resolution", () => {
   it("detects Electron from the desktop user agent", () => {
     const originalUserAgent = navigator.userAgent;
     const originalTsrState = (globalThis as typeof globalThis & { $_TSR?: unknown }).$_TSR;
-    const originalElectronFlag = (window as typeof window & { electron?: { isDesktop?: boolean } }).electron;
+    const originalElectronFlag = (window as typeof window & { electron?: { isDesktop?: boolean } })
+      .electron;
 
     Object.defineProperty(window.navigator, "userAgent", {
       configurable: true,
-      value: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) BhawwatiHealthNexus/1.0 Chrome/123.0.0.0 Electron/26.0.0 Safari/537.36",
+      value:
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) BhawwatiHealthNexus/1.0 Chrome/123.0.0.0 Electron/26.0.0 Safari/537.36",
     });
     (window as typeof window & { electron?: { isDesktop?: boolean } }).electron = undefined;
 
@@ -112,21 +129,26 @@ describe("electron packaged runtime path resolution", () => {
         configurable: true,
         value: originalUserAgent,
       });
-      (window as typeof window & { electron?: { isDesktop?: boolean } }).electron = originalElectronFlag;
+      (window as typeof window & { electron?: { isDesktop?: boolean } }).electron =
+        originalElectronFlag;
       (globalThis as typeof globalThis & { $_TSR?: unknown }).$_TSR = originalTsrState;
     }
   });
 
   it("detects Electron from the preload flag when the user agent is generic", () => {
     const originalUserAgent = navigator.userAgent;
-    const originalElectronFlag = (window as typeof window & { electron?: { isDesktop?: boolean } }).electron;
+    const originalElectronFlag = (window as typeof window & { electron?: { isDesktop?: boolean } })
+      .electron;
     const originalTsrState = (globalThis as typeof globalThis & { $_TSR?: unknown }).$_TSR;
 
     Object.defineProperty(window.navigator, "userAgent", {
       configurable: true,
-      value: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36",
+      value:
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36",
     });
-    (window as typeof window & { electron?: { isDesktop?: boolean } }).electron = { isDesktop: true };
+    (window as typeof window & { electron?: { isDesktop?: boolean } }).electron = {
+      isDesktop: true,
+    };
     (globalThis as typeof globalThis & { $_TSR?: unknown }).$_TSR = { version: 1 };
 
     try {
@@ -136,22 +158,22 @@ describe("electron packaged runtime path resolution", () => {
         configurable: true,
         value: originalUserAgent,
       });
-      (window as typeof window & { electron?: { isDesktop?: boolean } }).electron = originalElectronFlag;
+      (window as typeof window & { electron?: { isDesktop?: boolean } }).electron =
+        originalElectronFlag;
       (globalThis as typeof globalThis & { $_TSR?: unknown }).$_TSR = originalTsrState;
     }
   });
 
   it("includes the source tree in the packaged app so module requests like /src/main.tsx resolve", () => {
-    const packageJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../package.json"), "utf8"));
+    const packageJson = JSON.parse(
+      fs.readFileSync(path.resolve(__dirname, "../../package.json"), "utf8"),
+    );
 
     expect(packageJson.build.files).toContain("src/**/*");
     expect(packageJson.build.asar).toBe(true);
-    expect(packageJson.build.asarUnpack).toEqual(expect.arrayContaining([
-      "dist-electron/**/*",
-      "public/**/*",
-      "src/**/*",
-      "index.html",
-    ]));
+    expect(packageJson.build.asarUnpack).toEqual(
+      expect.arrayContaining(["dist-electron/**/*", "public/**/*", "src/**/*", "index.html"]),
+    );
   });
 
   it("chooses a free port when the default dev port is already in use", async () => {

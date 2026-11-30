@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-      VITE_SUPABASE_MODE: "local"   # never hit the real Supabase from CI
+      VITE_SUPABASE_MODE: "local" # never hit the real Supabase from CI
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,7 +19,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npx tsc --noEmit
-      - run: npm run build          # before vitest: runtime-paths.test.ts imports dist-electron
+      - run: npm run build # before vitest: runtime-paths.test.ts imports dist-electron
       - run: npx vitest run
   e2e:
     needs: verify

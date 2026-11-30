@@ -1,6 +1,7 @@
 # SEC-1 — Patient account linking (runbook)
 
 ## What changed
+
 - Signup never links a login to an existing hospital record. A valid mobile only creates the user's own empty "Self-registered" record. Empty or digit-less mobiles create nothing.
 - Linking happens only by:
   1. Front desk (admin roles or receptionist): `/patients` → patient card → "Link portal account" → find by mobile → tick "I checked this patient's photo ID in person" → Link. SQL: `staff_link_patient_account()`. This also activates mobile-alias logins (`m<mobile>@patient.local`), so it works whether "Confirm email" is on or off.
@@ -9,6 +10,7 @@
 - Every link and unlink writes `audit_logs` (`patient.account_linked` / `patient.account_unlinked`).
 
 ## Owner steps in the Supabase dashboard (production project)
+
 1. Apply the migration `supabase/migrations/20261130090000_secure_patient_account_linking.sql` on a staging copy first, test the front-desk flow, then on production.
 2. Authentication → Sign In / Providers → Email → "Confirm email": either setting works now.
    - Off: patients land in the portal immediately with an empty record; history shows after the front desk links them.
@@ -30,9 +32,9 @@ where p.created_by is distinct from p.user_id
 order by u.created_at desc;
 ```
 
-   For each row, confirm with the patient (phone call or visit). Unlink anything you cannot confirm with `staff_unlink_patient_account()`.
-5. If any row was linked wrongly, treat it as a personal data breach under the DPDP Act and follow the breach runbook (DPDP-1 in `docs/LAUNCH_BACKLOG.md`).
+For each row, confirm with the patient (phone call or visit). Unlink anything you cannot confirm with `staff_unlink_patient_account()`. 5. If any row was linked wrongly, treat it as a personal data breach under the DPDP Act and follow the breach runbook (DPDP-1 in `docs/LAUNCH_BACKLOG.md`).
 
 ## Tests
+
 - SQL (local PostgreSQL only, never a Supabase host): `PGHOST=/tmp PGPORT=54329 PGUSER=postgres bash supabase/tests/run-local.sh`
 - Unit: `VITE_SUPABASE_MODE=local npx vitest run src/test/patient-account-linking.test.ts`

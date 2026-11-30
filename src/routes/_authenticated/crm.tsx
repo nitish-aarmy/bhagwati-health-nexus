@@ -62,7 +62,11 @@ function CrmPage() {
         .select()
         .single();
       if (error) throw error;
-      await recordAudit({ action: "follow_up.created", entity: "follow_ups", entityId: inserted.id });
+      await recordAudit({
+        action: "follow_up.created",
+        entity: "follow_ups",
+        entityId: inserted.id,
+      });
       return inserted;
     },
     onSuccess: () => {
@@ -192,11 +196,17 @@ function CrmPage() {
             Recall queue
           </h2>
           {pending.length === 0 ? (
-            <EmptyState title="Nothing due" description="Scheduled recalls will appear here with call actions." />
+            <EmptyState
+              title="Nothing due"
+              description="Scheduled recalls will appear here with call actions."
+            />
           ) : (
             <div className="space-y-3">
               {pending.map((f) => (
-                <article key={f.id} className="neo flex flex-wrap items-center justify-between gap-3 p-4">
+                <article
+                  key={f.id}
+                  className="neo flex flex-wrap items-center justify-between gap-3 p-4"
+                >
                   <div className="min-w-0">
                     <p className="font-medium">{f.patients?.full_name ?? "Patient"}</p>
                     <p className="text-xs text-muted-foreground">
@@ -235,7 +245,10 @@ function CrmPage() {
             Recent calls
           </h2>
           {(calls.data ?? []).length === 0 ? (
-            <EmptyState title="No calls logged" description="Calls placed from the recall queue are logged automatically." />
+            <EmptyState
+              title="No calls logged"
+              description="Calls placed from the recall queue are logged automatically."
+            />
           ) : (
             <ul className="space-y-2">
               {(calls.data ?? []).map((c) => (
@@ -244,7 +257,8 @@ function CrmPage() {
                   <div className="min-w-0">
                     <p className="truncate font-medium">{c.patients?.full_name ?? c.phone}</p>
                     <p className="text-xs text-muted-foreground">
-                      {c.direction} · {c.outcome ?? "logged"} · {new Date(c.created_at).toLocaleString()}
+                      {c.direction} · {c.outcome ?? "logged"} ·{" "}
+                      {new Date(c.created_at).toLocaleString()}
                     </p>
                   </div>
                 </li>
@@ -254,7 +268,8 @@ function CrmPage() {
           <div className="neo mt-4 flex gap-3 p-4 text-sm">
             <Sparkles className="size-4 shrink-0 text-primary" />
             <p className="text-muted-foreground">
-              AI recall suggestions and automated WhatsApp reminders plug into this queue in the next phase.
+              AI recall suggestions and automated WhatsApp reminders plug into this queue in the
+              next phase.
             </p>
           </div>
         </section>

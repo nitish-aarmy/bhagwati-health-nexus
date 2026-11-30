@@ -33,9 +33,11 @@ export async function sendOtpViaFast2Sms(mobile: string, otp: string): Promise<S
       }),
     });
 
-    const payload = (await response.json().catch(() => null)) as
-      | { return?: boolean; message?: string[]; request_id?: string }
-      | null;
+    const payload = (await response.json().catch(() => null)) as {
+      return?: boolean;
+      message?: string[];
+      request_id?: string;
+    } | null;
 
     if (!response.ok || payload?.return !== true) {
       const reason = payload?.message?.join(" | ") || `SMS provider HTTP ${response.status}`;

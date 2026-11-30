@@ -72,8 +72,7 @@ function AdministrationPage() {
       setConnConfig(next);
       if (check.schemaReady === false) {
         toast.warning(
-          check.error ||
-            "Connected to Supabase host, but migrations need to be applied.",
+          check.error || "Connected to Supabase host, but migrations need to be applied.",
         );
       } else {
         toast.success(`Connected to Supabase Cloud (${check.latencyMs ?? 0}ms)`);
@@ -110,10 +109,9 @@ function AdministrationPage() {
 
   const assignRole = useMutation({
     mutationFn: async ({ userId, role }: { userId: string; role: AppRole }) => {
-      const { error } = await supabase.from("user_roles").upsert(
-        { user_id: userId, role },
-        { onConflict: "user_id,role", ignoreDuplicates: true },
-      );
+      const { error } = await supabase
+        .from("user_roles")
+        .upsert({ user_id: userId, role }, { onConflict: "user_id,role", ignoreDuplicates: true });
       if (error) throw error;
     },
     onSuccess: () => {
@@ -206,7 +204,10 @@ function AdministrationPage() {
               Primary cloud PostgreSQL backend with automatic offline hospital LAN fallback.
             </p>
           </div>
-          <Badge variant={connConfig.mode === "cloud" ? "default" : "secondary"} className="gap-1.5">
+          <Badge
+            variant={connConfig.mode === "cloud" ? "default" : "secondary"}
+            className="gap-1.5"
+          >
             {connConfig.mode === "cloud" ? (
               <>
                 <ShieldCheck className="size-3.5" /> Supabase Cloud Active
@@ -247,7 +248,9 @@ function AdministrationPage() {
               className="gap-2"
             >
               <Cloud className="size-4" />
-              {connectSupabase.isPending ? "Verifying connection…" : "Test & Connect Supabase Cloud"}
+              {connectSupabase.isPending
+                ? "Verifying connection…"
+                : "Test & Connect Supabase Cloud"}
             </Button>
             {connConfig.mode === "cloud" && (
               <>
@@ -268,7 +271,9 @@ function AdministrationPage() {
             )}
             {connConfig.isPlaceholderUrl && connConfig.mode === "local" && (
               <p className="text-xs text-muted-foreground">
-                Note: The legacy project in <code>.env</code> (<code>euzehsuyucgwzghsqpln.supabase.co</code>) is decommissioned. Enter your active Supabase project credentials above or in <code>.env</code>.
+                Note: The legacy project in <code>.env</code> (
+                <code>euzehsuyucgwzghsqpln.supabase.co</code>) is decommissioned. Enter your active
+                Supabase project credentials above or in <code>.env</code>.
               </p>
             )}
           </div>
@@ -289,7 +294,11 @@ function AdministrationPage() {
               <Button type="button" variant="secondary" onClick={downloadPlainBackup}>
                 Export JSON backup
               </Button>
-              <Button type="button" variant="outline" onClick={() => plainInputRef.current?.click()}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => plainInputRef.current?.click()}
+              >
                 Import JSON backup
               </Button>
               <input
@@ -362,7 +371,10 @@ function AdministrationPage() {
         </div>
         {!staff.data || staff.data.length === 0 ? (
           <div className="p-4">
-            <EmptyState title="No staff profiles yet" description="Create users and assign roles to activate modules." />
+            <EmptyState
+              title="No staff profiles yet"
+              description="Create users and assign roles to activate modules."
+            />
           </div>
         ) : (
           <table className="w-full text-sm">
@@ -389,11 +401,17 @@ function AdministrationPage() {
                           {ROLE_LABELS[r]}
                         </Badge>
                       ))}
-                      {(s.roles as AppRole[]).length === 0 && <span className="text-muted-foreground">No role</span>}
+                      {(s.roles as AppRole[]).length === 0 && (
+                        <span className="text-muted-foreground">No role</span>
+                      )}
                     </div>
                   </td>
                   <td className="px-4 py-3">
-                    <Select onValueChange={(role) => assignRole.mutate({ userId: s.id, role: role as AppRole })}>
+                    <Select
+                      onValueChange={(role) =>
+                        assignRole.mutate({ userId: s.id, role: role as AppRole })
+                      }
+                    >
                       <SelectTrigger className="h-8 w-52">
                         <SelectValue placeholder="Choose role" />
                       </SelectTrigger>
@@ -419,7 +437,10 @@ function AdministrationPage() {
         </div>
         {(audits.data ?? []).length === 0 ? (
           <div className="p-4">
-            <EmptyState title="No audit events" description="Actions will appear as staff use clinical modules." />
+            <EmptyState
+              title="No audit events"
+              description="Actions will appear as staff use clinical modules."
+            />
           </div>
         ) : (
           <table className="w-full text-sm">
@@ -434,7 +455,9 @@ function AdministrationPage() {
             <tbody>
               {(audits.data ?? []).slice(0, 40).map((a) => (
                 <tr key={a.id} className="border-t border-border/60">
-                  <td className="px-4 py-3 text-muted-foreground">{new Date(a.created_at).toLocaleString()}</td>
+                  <td className="px-4 py-3 text-muted-foreground">
+                    {new Date(a.created_at).toLocaleString()}
+                  </td>
                   <td className="px-4 py-3">{a.actor_name || "Unknown"}</td>
                   <td className="px-4 py-3 font-medium">{a.action}</td>
                   <td className="px-4 py-3">{a.entity}</td>

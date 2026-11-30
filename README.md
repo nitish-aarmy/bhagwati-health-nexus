@@ -14,19 +14,19 @@ npm run dev
 ### Default Demo Accounts
 
 - Admin
-	- Email: `admin@bhagwati.local`
-	- Password: `Admin@12345`
+  - Email: `admin@bhagwati.local`
+  - Password: `Admin@12345`
 - Patient
-	- Email: `patient@bhagwati.local`
-	- Password: `Patient@12345`
-	- Mobile login: `9999999902` / `Patient@12345`
+  - Email: `patient@bhagwati.local`
+  - Password: `Patient@12345`
+  - Mobile login: `9999999902` / `Patient@12345`
 
 ### Patient Self Registration (Mobile)
 
 - Any new patient can create an account directly from the app using:
-	- Full name
-	- Mobile number
-	- Password
+  - Full name
+  - Mobile number
+  - Password
 - After registration, the patient account is auto-created with patient role and portal access.
 
 ### Patient Portal Highlights
@@ -67,7 +67,6 @@ Notes:
 - Restart dev server after updating `.env`.
 - If API key is not configured, app falls back to demo OTP display for testing.
 - For backward compatibility, `VITE_FAST2SMS_*` vars are still accepted but server-side vars are recommended.
-
 
 You are a team of world-class software architects, UI/UX designers, healthcare software engineers, cybersecurity experts, database architects, DevOps engineers, mobile developers, Electron developers, React developers, Node.js developers, TypeScript experts, and healthcare workflow consultants.
 

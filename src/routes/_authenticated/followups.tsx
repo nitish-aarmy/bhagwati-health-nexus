@@ -177,11 +177,16 @@ function FollowUpsPage() {
       ) : (
         <div className="space-y-3">
           {pending.map((f) => (
-            <article key={f.id} className="neo flex flex-wrap items-center justify-between gap-3 p-4">
+            <article
+              key={f.id}
+              className="neo flex flex-wrap items-center justify-between gap-3 p-4"
+            >
               <div className="min-w-0">
                 <p className="font-medium">{f.patients?.full_name ?? "Patient"}</p>
                 <p className="text-xs text-muted-foreground">{f.message || "Follow-up"}</p>
-                <p className="text-xs text-muted-foreground">Due {new Date(f.due_date).toLocaleDateString()}</p>
+                <p className="text-xs text-muted-foreground">
+                  Due {new Date(f.due_date).toLocaleDateString()}
+                </p>
               </div>
               <div className="flex items-center gap-2">
                 <Badge variant="outline">{f.type}</Badge>

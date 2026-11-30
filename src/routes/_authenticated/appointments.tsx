@@ -156,7 +156,11 @@ function AppointmentsPage() {
         .select()
         .single();
       if (error) throw error;
-      await recordAudit({ action: "appointment.created", entity: "appointments", entityId: inserted.id });
+      await recordAudit({
+        action: "appointment.created",
+        entity: "appointments",
+        entityId: inserted.id,
+      });
       return inserted;
     },
     onSuccess: () => {
@@ -303,7 +307,12 @@ function AppointmentsPage() {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="department">Department</Label>
-                  <Input id="department" name="department" placeholder="General Medicine / Surgery" defaultValue="General Medicine" />
+                  <Input
+                    id="department"
+                    name="department"
+                    placeholder="General Medicine / Surgery"
+                    defaultValue="General Medicine"
+                  />
                 </div>
                 <div className="space-y-2">
                   <Label>Consulting Doctor</Label>
@@ -338,7 +347,10 @@ function AppointmentsPage() {
       {isLoading ? (
         <p className="text-sm text-muted-foreground">Loading queue…</p>
       ) : (data ?? []).length === 0 ? (
-        <EmptyState title="No appointments" description="Book the first appointment to start the OPD queue." />
+        <EmptyState
+          title="No appointments"
+          description="Book the first appointment to start the OPD queue."
+        />
       ) : (
         <div className="neo overflow-x-auto">
           <table className="w-full text-sm">
@@ -377,7 +389,9 @@ function AppointmentsPage() {
                         )}
                       </div>
                     ) : (
-                      <span className="text-muted-foreground">{a.reason || "Awaiting consultation"}</span>
+                      <span className="text-muted-foreground">
+                        {a.reason || "Awaiting consultation"}
+                      </span>
                     )}
                   </td>
                   <td className="px-4 py-3">
@@ -440,7 +454,8 @@ function AppointmentsPage() {
               OPD Consultation & Prescription — {activeConsultation?.patients?.full_name}
             </DialogTitle>
             <DialogDescription>
-              UHID: {activeConsultation?.patients?.uhid} · Token #{activeConsultation?.token_number ?? "—"} ·{" "}
+              UHID: {activeConsultation?.patients?.uhid} · Token #
+              {activeConsultation?.token_number ?? "—"} ·{" "}
               {activeConsultation?.doctor_name || "Consulting Physician"}
             </DialogDescription>
           </DialogHeader>
@@ -474,19 +489,24 @@ function AppointmentsPage() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="opd-prescription">℞ Prescription (Medicines, Dosage & Duration)</Label>
+              <Label htmlFor="opd-prescription">
+                ℞ Prescription (Medicines, Dosage & Duration)
+              </Label>
               <Textarea
                 id="opd-prescription"
                 rows={5}
                 value={prescription}
                 onChange={(e) => setPrescription(e.target.value)}
-                placeholder={"1. TAB PARACETAMOL 650MG — 1-1-1 AFTER MEAL × 5 DAYS\n2. CAP PANTOPRAZOLE 40MG — 1-0-0 EMPTY STOMACH × 7 DAYS\n3. Plenty of oral fluids & rest"}
+                placeholder={
+                  "1. TAB PARACETAMOL 650MG — 1-1-1 AFTER MEAL × 5 DAYS\n2. CAP PANTOPRAZOLE 40MG — 1-0-0 EMPTY STOMACH × 7 DAYS\n3. Plenty of oral fluids & rest"
+                }
               />
             </div>
 
             <div className="space-y-2 rounded-xl border border-border/60 bg-muted/25 p-3">
               <Label className="flex items-center gap-1.5 text-xs font-semibold">
-                <FlaskConical className="size-3.5 text-primary" /> Recommend & Order Pathology Investigation (Optional)
+                <FlaskConical className="size-3.5 text-primary" /> Recommend & Order Pathology
+                Investigation (Optional)
               </Label>
               <Select value={recommendedLabId} onValueChange={setRecommendedLabId}>
                 <SelectTrigger>
@@ -534,8 +554,11 @@ function AppointmentsPage() {
       </Dialog>
 
       <p className="mt-3 text-xs text-muted-foreground">
-        <Badge variant="outline" className="mr-2">Tip</Badge>
-        Token numbers are allocated per day automatically. Use <b>Consult / Rx</b> to record diagnosis, prescriptions, and trigger pathology orders.
+        <Badge variant="outline" className="mr-2">
+          Tip
+        </Badge>
+        Token numbers are allocated per day automatically. Use <b>Consult / Rx</b> to record
+        diagnosis, prescriptions, and trigger pathology orders.
       </p>
     </div>
   );

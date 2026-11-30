@@ -1,6 +1,7 @@
 # Cline Handoff — Bhagwati Smart Hospital ERP (Sprint 2)
 
 Two prompts are below:
+
 - **Prompt A:** the main handoff. Paste it as the first message in a new Cline chat.
 - **Prompt B:** the original `/teamwork` prompt, kept for reference.
 

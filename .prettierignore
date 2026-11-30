@@ -1,7 +1,15 @@
 node_modules
 dist
+dist-*
 .output
 .vinxi
+.wrangler
+.data
+release*
+final-delivery-*
+playwright-report
+test-results
+coverage
 pnpm-lock.yaml
 package-lock.json
 bun.lock

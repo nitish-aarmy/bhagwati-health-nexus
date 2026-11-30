@@ -64,7 +64,10 @@ type LabResultValues = {
   parameters?: Record<string, string>;
 };
 
-function findTemplateForOrder(testName: string, values?: LabResultValues): TestCategory | undefined {
+function findTemplateForOrder(
+  testName: string,
+  values?: LabResultValues,
+): TestCategory | undefined {
   if (values?.templateId) {
     const byId = TEST_CATEGORIES.find((c) => c.id === values.templateId);
     if (byId) return byId;
@@ -108,7 +111,10 @@ function isValueAbnormal(rawValue: string, normalRange?: string): boolean {
   return false;
 }
 
-function summarizeParameters(template: TestCategory | undefined, params: Record<string, string>): {
+function summarizeParameters(
+  template: TestCategory | undefined,
+  params: Record<string, string>,
+): {
   summary: string;
   hasAbnormal: boolean;
 } {
@@ -120,7 +126,9 @@ function summarizeParameters(template: TestCategory | undefined, params: Record<
     if (!val) continue;
     const abnormal = isValueAbnormal(val, sub.normalRange);
     if (abnormal) hasAbnormal = true;
-    parts.push(`${sub.name}: ${val}${sub.unit ? ` ${sub.unit}` : ""}${abnormal ? " [ABNORMAL]" : ""}`);
+    parts.push(
+      `${sub.name}: ${val}${sub.unit ? ` ${sub.unit}` : ""}${abnormal ? " [ABNORMAL]" : ""}`,
+    );
   }
   return { summary: parts.join(" · "), hasAbnormal };
 }
@@ -223,7 +231,9 @@ function LaboratoryPage() {
   const [doctorName, setDoctorName] = useState(DOCTORS[0]?.name ?? "Dr. Sushil Pandey");
   const [autoGenerateBill, setAutoGenerateBill] = useState(true);
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
-  const [parameterDrafts, setParameterDrafts] = useState<Record<string, Record<string, string>>>({});
+  const [parameterDrafts, setParameterDrafts] = useState<Record<string, Record<string, string>>>(
+    {},
+  );
 
   const { data, isLoading } = useQuery(labOrdersQuery());
   const patients = useQuery(patientsQuery(""));
@@ -293,9 +303,7 @@ function LaboratoryPage() {
     },
     onSuccess: ({ invoiceNumber }) => {
       toast.success(
-        invoiceNumber
-          ? `Lab order created & billed on ${invoiceNumber}`
-          : "Lab order created",
+        invoiceNumber ? `Lab order created & billed on ${invoiceNumber}` : "Lab order created",
       );
       setOpen(false);
       setPatientId("");
@@ -335,7 +343,12 @@ function LaboratoryPage() {
 
       const { error } = await supabase.from("lab_orders").update(patch).eq("id", id);
       if (error) throw error;
-      await recordAudit({ action: "lab_order.updated", entity: "lab_orders", entityId: id, metadata: patch });
+      await recordAudit({
+        action: "lab_order.updated",
+        entity: "lab_orders",
+        entityId: id,
+        metadata: patch,
+      });
     },
     onSuccess: () => {
       toast.success("Lab order updated");
@@ -458,7 +471,14 @@ function LaboratoryPage() {
 
                 <div className="space-y-2">
                   <Label htmlFor="price">Test Fee (INR)</Label>
-                  <Input id="price" name="price" type="number" min="0" step="1" defaultValue="450" />
+                  <Input
+                    id="price"
+                    name="price"
+                    type="number"
+                    min="0"
+                    step="1"
+                    defaultValue="450"
+                  />
                 </div>
 
                 <div className="flex items-center gap-2 rounded-xl bg-muted/40 p-3">
@@ -468,7 +488,8 @@ function LaboratoryPage() {
                     onCheckedChange={(checked) => setAutoGenerateBill(Boolean(checked))}
                   />
                   <Label htmlFor="auto-bill" className="text-xs font-normal leading-snug">
-                    <b>Chitra Bill Flow:</b> Automatically create a linked patient invoice in Billing using this UHID
+                    <b>Chitra Bill Flow:</b> Automatically create a linked patient invoice in
+                    Billing using this UHID
                   </Label>
                 </div>
               </form>
@@ -502,7 +523,9 @@ function LaboratoryPage() {
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="truncate font-display text-base font-semibold">{o.test_name}</h2>
+                      <h2 className="truncate font-display text-base font-semibold">
+                        {o.test_name}
+                      </h2>
                       {o.is_abnormal && (
                         <Badge variant="destructive" className="gap-1 text-[10px]">
                           <AlertTriangle className="size-3" /> Abnormal
@@ -540,7 +563,11 @@ function LaboratoryPage() {
                         <FlaskConical className="size-3.5 text-primary" />
                         Pathology Parameter Worksheet ({template.subcategories.length} parameters)
                       </span>
-                      {isExpanded ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+                      {isExpanded ? (
+                        <ChevronUp className="size-4" />
+                      ) : (
+                        <ChevronDown className="size-4" />
+                      )}
                     </Button>
 
                     {isExpanded && (
@@ -579,8 +606,12 @@ function LaboratoryPage() {
                                         }}
                                       />
                                     </td>
-                                    <td className="py-1.5 pr-2 text-muted-foreground">{sub.unit || "—"}</td>
-                                    <td className="py-1.5 text-muted-foreground">{sub.normalRange || "—"}</td>
+                                    <td className="py-1.5 pr-2 text-muted-foreground">
+                                      {sub.unit || "—"}
+                                    </td>
+                                    <td className="py-1.5 text-muted-foreground">
+                                      {sub.normalRange || "—"}
+                                    </td>
                                   </tr>
                                 );
                               })}
@@ -592,7 +623,10 @@ function LaboratoryPage() {
                             type="button"
                             size="sm"
                             onClick={() => {
-                              const { summary, hasAbnormal } = summarizeParameters(template, currentParams);
+                              const { summary, hasAbnormal } = summarizeParameters(
+                                template,
+                                currentParams,
+                              );
                               update.mutate({
                                 id: o.id,
                                 status: o.status === "ordered" ? "completed" : undefined,

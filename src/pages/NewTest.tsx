@@ -145,7 +145,9 @@ export default function NewTest() {
             {!newPatient ? (
               <div className="space-y-3">
                 {patients.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No patients yet. Create a new one.</p>
+                  <p className="text-sm text-muted-foreground">
+                    No patients yet. Create a new one.
+                  </p>
                 ) : (
                   <div className="max-h-60 overflow-y-auto space-y-2">
                     {patients.map((p) => (
@@ -182,7 +184,9 @@ export default function NewTest() {
                 <select
                   className="neo-input px-4 py-3 text-sm text-foreground"
                   value={patientForm.gender}
-                  onChange={(e) => setPatientForm({ ...patientForm, gender: e.target.value as any })}
+                  onChange={(e) =>
+                    setPatientForm({ ...patientForm, gender: e.target.value as any })
+                  }
                 >
                   <option value="Male">Male</option>
                   <option value="Female">Female</option>
@@ -219,13 +223,17 @@ export default function NewTest() {
 
             {/* Doctor */}
             <div>
-              <label className="text-xs font-medium text-muted-foreground mb-2 block">Referring Doctor</label>
+              <label className="text-xs font-medium text-muted-foreground mb-2 block">
+                Referring Doctor
+              </label>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {DOCTORS.map((d) => (
                   <button
                     key={d.id}
                     className={`px-3 py-2 rounded-xl text-xs font-medium transition-all ${
-                      doctorId === d.id ? "neo-pressed text-primary" : "neo-btn text-muted-foreground"
+                      doctorId === d.id
+                        ? "neo-pressed text-primary"
+                        : "neo-btn text-muted-foreground"
                     }`}
                     onClick={() => setDoctorId(d.id)}
                   >
@@ -237,15 +245,22 @@ export default function NewTest() {
 
             {/* Test type filter */}
             <div>
-              <label className="text-xs font-medium text-muted-foreground mb-2 block">Test Type</label>
+              <label className="text-xs font-medium text-muted-foreground mb-2 block">
+                Test Type
+              </label>
               <div className="flex gap-2">
                 {(["blood", "urine", "other"] as const).map((t) => (
                   <button
                     key={t}
                     className={`px-4 py-2 rounded-xl text-xs font-medium capitalize transition-all ${
-                      testTypeFilter === t ? "neo-pressed text-primary" : "neo-btn text-muted-foreground"
+                      testTypeFilter === t
+                        ? "neo-pressed text-primary"
+                        : "neo-btn text-muted-foreground"
                     }`}
-                    onClick={() => { setTestTypeFilter(t); setSelectedCategoryId(""); }}
+                    onClick={() => {
+                      setTestTypeFilter(t);
+                      setSelectedCategoryId("");
+                    }}
                   >
                     {t}
                   </button>
@@ -259,21 +274,31 @@ export default function NewTest() {
                 <button
                   key={c.id}
                   className={`w-full text-left px-4 py-3 rounded-xl text-sm transition-all ${
-                    selectedCategoryId === c.id ? "neo-pressed text-primary font-medium" : "neo-btn text-foreground"
+                    selectedCategoryId === c.id
+                      ? "neo-pressed text-primary font-medium"
+                      : "neo-btn text-foreground"
                   }`}
                   onClick={() => setSelectedCategoryId(c.id)}
                 >
                   {c.name}
-                  <span className="text-muted-foreground text-xs ml-2">({c.subcategories.length} params)</span>
+                  <span className="text-muted-foreground text-xs ml-2">
+                    ({c.subcategories.length} params)
+                  </span>
                 </button>
               ))}
             </div>
 
             <div className="flex gap-3">
-              <button className="neo-btn px-6 py-3 text-sm font-semibold text-muted-foreground" onClick={() => setStep(1)}>
+              <button
+                className="neo-btn px-6 py-3 text-sm font-semibold text-muted-foreground"
+                onClick={() => setStep(1)}
+              >
                 ← Back
               </button>
-              <button className="neo-btn px-6 py-3 text-sm font-semibold text-primary" onClick={handleTestNext}>
+              <button
+                className="neo-btn px-6 py-3 text-sm font-semibold text-primary"
+                onClick={handleTestNext}
+              >
                 Next →
               </button>
             </div>
@@ -312,13 +337,22 @@ export default function NewTest() {
             </div>
 
             <div className="flex gap-3 flex-wrap">
-              <button className="neo-btn px-6 py-3 text-sm font-semibold text-muted-foreground" onClick={() => setStep(2)}>
+              <button
+                className="neo-btn px-6 py-3 text-sm font-semibold text-muted-foreground"
+                onClick={() => setStep(2)}
+              >
                 ← Back
               </button>
-              <button className="neo-btn px-6 py-3 text-sm font-semibold text-warning" onClick={() => handleSave("pending")}>
+              <button
+                className="neo-btn px-6 py-3 text-sm font-semibold text-warning"
+                onClick={() => handleSave("pending")}
+              >
                 Save as Pending
               </button>
-              <button className="neo-btn px-6 py-3 text-sm font-semibold text-primary" onClick={() => handleSave("completed")}>
+              <button
+                className="neo-btn px-6 py-3 text-sm font-semibold text-primary"
+                onClick={() => handleSave("completed")}
+              >
                 Save & Complete ✓
               </button>
             </div>

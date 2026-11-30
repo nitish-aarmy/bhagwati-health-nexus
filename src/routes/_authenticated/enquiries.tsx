@@ -103,7 +103,10 @@ function EnquiriesPage() {
       {isLoading ? (
         <p className="text-sm text-muted-foreground">Loading enquiries…</p>
       ) : (data ?? []).length === 0 ? (
-        <EmptyState title="No enquiries yet" description="Enquiries submitted from the public website land here." />
+        <EmptyState
+          title="No enquiries yet"
+          description="Enquiries submitted from the public website land here."
+        />
       ) : (
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {(data ?? []).map((e) => (
@@ -120,7 +123,9 @@ function EnquiriesPage() {
               </div>
               <p className="mt-3 text-sm text-muted-foreground">
                 {e.department || "General enquiry"}
-                {e.preferred_date ? ` · prefers ${new Date(e.preferred_date).toLocaleDateString()}` : ""}
+                {e.preferred_date
+                  ? ` · prefers ${new Date(e.preferred_date).toLocaleDateString()}`
+                  : ""}
               </p>
               {e.message && <p className="mt-2 text-sm">{e.message}</p>}
               <div className="mt-4 flex flex-wrap gap-2">

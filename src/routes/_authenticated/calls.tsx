@@ -129,7 +129,10 @@ function CallsPage() {
       </div>
 
       {(calls.data ?? []).length === 0 ? (
-        <EmptyState title="No calls logged" description="Use click-to-call to create interaction history." />
+        <EmptyState
+          title="No calls logged"
+          description="Use click-to-call to create interaction history."
+        />
       ) : (
         <div className="neo overflow-hidden">
           <table className="w-full text-sm">
@@ -154,7 +157,9 @@ function CallsPage() {
                   <td className="px-4 py-3">
                     <Badge variant="secondary">{c.outcome ?? "logged"}</Badge>
                   </td>
-                  <td className="px-4 py-3 text-muted-foreground">{new Date(c.created_at).toLocaleString()}</td>
+                  <td className="px-4 py-3 text-muted-foreground">
+                    {new Date(c.created_at).toLocaleString()}
+                  </td>
                 </tr>
               ))}
             </tbody>

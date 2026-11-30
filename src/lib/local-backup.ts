@@ -1,4 +1,8 @@
-import { readLocalDbSnapshot, resetLocalDb, writeLocalDbSnapshot } from "@/integrations/supabase/client";
+import {
+  readLocalDbSnapshot,
+  resetLocalDb,
+  writeLocalDbSnapshot,
+} from "@/integrations/supabase/client";
 
 type ImportResult = { ok: boolean; error?: string };
 
@@ -40,13 +44,9 @@ function downloadText(filename: string, content: string, mime = "application/jso
 }
 
 async function deriveKey(passphrase: string, salt: Uint8Array) {
-  const keyMaterial = await crypto.subtle.importKey(
-    "raw",
-    utf8(passphrase),
-    "PBKDF2",
-    false,
-    ["deriveKey"],
-  );
+  const keyMaterial = await crypto.subtle.importKey("raw", utf8(passphrase), "PBKDF2", false, [
+    "deriveKey",
+  ]);
 
   return crypto.subtle.deriveKey(
     {
@@ -83,11 +83,7 @@ export async function downloadEncryptedBackup(passphrase: string): Promise<Impor
     const salt = crypto.getRandomValues(new Uint8Array(16));
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const key = await deriveKey(passphrase, salt);
-    const cipher = await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv },
-      key,
-      utf8(payload),
-    );
+    const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, utf8(payload));
 
     const backup = {
       v: 1,
@@ -100,10 +96,7 @@ export async function downloadEncryptedBackup(passphrase: string): Promise<Impor
     };
 
     const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-    downloadText(
-      `bhagwati-backup-encrypted-${timestamp}.json`,
-      JSON.stringify(backup, null, 2),
-    );
+    downloadText(`bhagwati-backup-encrypted-${timestamp}.json`, JSON.stringify(backup, null, 2));
 
     return { ok: true };
   } catch (error) {
@@ -134,11 +127,7 @@ export async function importEncryptedBackup(
     const cipher = fromBase64(parsed.ciphertext);
     const key = await deriveKey(passphrase, salt);
 
-    const decrypted = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv },
-      key,
-      cipher,
-    );
+    const decrypted = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, cipher);
 
     const snapshot = utf8Decode(decrypted);
     return writeLocalDbSnapshot(snapshot);

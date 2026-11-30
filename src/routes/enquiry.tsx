@@ -114,11 +114,21 @@ function EnquiryPage() {
             <EnquiryField name="phone" label="Mobile number" required placeholder="+91" />
             <EnquiryField name="email" label="Email (optional)" type="email" />
             <EnquiryField name="city" label="City / village" defaultValue="Daltonganj" />
-            <EnquiryField name="department" label="Department or service" placeholder="OPD, Pathology, Radiology…" />
+            <EnquiryField
+              name="department"
+              label="Department or service"
+              placeholder="OPD, Pathology, Radiology…"
+            />
             <EnquiryField name="preferred_date" label="Preferred date" type="date" />
             <div className="space-y-2 sm:col-span-2">
               <Label htmlFor="message">How can we help?</Label>
-              <Textarea id="message" name="message" rows={4} maxLength={1000} placeholder="Describe your symptoms or the test you need." />
+              <Textarea
+                id="message"
+                name="message"
+                rows={4}
+                maxLength={1000}
+                placeholder="Describe your symptoms or the test you need."
+              />
             </div>
             <div className="sm:col-span-2">
               <Button type="submit" size="lg" className="gap-2" disabled={submit.isPending}>
@@ -154,7 +164,14 @@ function EnquiryField({
   return (
     <div className="space-y-2">
       <Label htmlFor={name}>{label}</Label>
-      <Input id={name} name={name} type={type} required={required} placeholder={placeholder} defaultValue={defaultValue} />
+      <Input
+        id={name}
+        name={name}
+        type={type}
+        required={required}
+        placeholder={placeholder}
+        defaultValue={defaultValue}
+      />
     </div>
   );
 }

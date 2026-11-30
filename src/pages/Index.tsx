@@ -19,8 +19,7 @@ export default function Index() {
   const urineReports = reports.filter((r) => r.testType === "urine");
   const pendingReports = reports.filter((r) => r.status === "pending");
   const todayReports = reports.filter(
-    (r) =>
-      new Date(r.createdAt).toDateString() === new Date().toDateString()
+    (r) => new Date(r.createdAt).toDateString() === new Date().toDateString(),
   );
 
   const stats = [
@@ -28,7 +27,12 @@ export default function Index() {
     { label: "Total Reports", value: reports.length, icon: FileText, color: "text-accent" },
     { label: "Blood Tests", value: bloodReports.length, icon: Droplets, color: "text-destructive" },
     { label: "Urine Tests", value: urineReports.length, icon: TestTube, color: "text-warning" },
-    { label: "Pending", value: pendingReports.length, icon: Activity, color: "text-muted-foreground" },
+    {
+      label: "Pending",
+      value: pendingReports.length,
+      icon: Activity,
+      color: "text-muted-foreground",
+    },
     { label: "Today", value: todayReports.length, icon: FlaskConical, color: "text-success" },
   ];
 
@@ -48,7 +52,10 @@ export default function Index() {
         {/* Stats */}
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 lg:gap-6">
           {stats.map((s) => (
-            <div key={s.label} className="neo-flat p-5 flex flex-col items-center text-center gap-2">
+            <div
+              key={s.label}
+              className="neo-flat p-5 flex flex-col items-center text-center gap-2"
+            >
               <s.icon className={s.color} size={28} />
               <span className="font-heading text-2xl font-bold text-foreground">{s.value}</span>
               <span className="text-xs text-muted-foreground font-medium">{s.label}</span>
@@ -66,7 +73,10 @@ export default function Index() {
               <h3 className="font-heading font-semibold text-foreground">New Test</h3>
               <p className="text-xs text-muted-foreground">Register a new pathology test</p>
             </div>
-            <ArrowRight className="text-muted-foreground group-hover:text-primary transition-colors" size={20} />
+            <ArrowRight
+              className="text-muted-foreground group-hover:text-primary transition-colors"
+              size={20}
+            />
           </Link>
 
           <Link to="/patients" className="neo-btn p-6 flex items-center gap-4 group">
@@ -77,7 +87,10 @@ export default function Index() {
               <h3 className="font-heading font-semibold text-foreground">Patients</h3>
               <p className="text-xs text-muted-foreground">View & manage patients</p>
             </div>
-            <ArrowRight className="text-muted-foreground group-hover:text-accent transition-colors" size={20} />
+            <ArrowRight
+              className="text-muted-foreground group-hover:text-accent transition-colors"
+              size={20}
+            />
           </Link>
         </div>
 
@@ -100,7 +113,9 @@ export default function Index() {
 
         {/* Available Tests */}
         <div>
-          <h2 className="font-heading text-lg font-semibold text-foreground mb-4">Available Tests</h2>
+          <h2 className="font-heading text-lg font-semibold text-foreground mb-4">
+            Available Tests
+          </h2>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="neo-flat p-5">
               <div className="flex items-center gap-2 mb-3">
@@ -118,7 +133,9 @@ export default function Index() {
             <div className="neo-flat p-5">
               <div className="flex items-center gap-2 mb-3">
                 <TestTube className="text-warning" size={20} />
-                <h3 className="font-heading font-semibold text-sm text-foreground">Urine & Other Tests</h3>
+                <h3 className="font-heading font-semibold text-sm text-foreground">
+                  Urine & Other Tests
+                </h3>
               </div>
               <div className="space-y-2">
                 {TEST_CATEGORIES.filter((c) => c.type !== "blood").map((c) => (
