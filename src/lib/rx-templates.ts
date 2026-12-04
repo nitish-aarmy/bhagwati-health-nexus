@@ -92,14 +92,20 @@ export function normalizeTemplateRow(row: Record<string, unknown>): RxTemplate {
   };
 }
 
+/** Display label (chips, favourites): "Paracetamol 650 mg". */
 export function medicineLabel(m: Pick<RxMedicine, "name" | "dose">): string {
   return [m.name.trim(), m.dose.trim()].filter(Boolean).join(" ");
 }
 
-/** One prescription line, e.g. "1. Paracetamol 650 mg — 1-1-1 — After food — 3 days". */
+/** Label inside a prescription line: "ORS (oral rehydration solution) · 1 sachet in 1 litre water". */
+function lineLabel(m: Pick<RxMedicine, "name" | "dose">): string {
+  return [m.name.trim(), m.dose.trim()].filter(Boolean).join(NAME_DOSE_SEP);
+}
+
+/** One prescription line, e.g. "1. Paracetamol · 650 mg — 1-1-1 — After food — 3 days". */
 export function formatMedicineLine(m: RxMedicine, index: number): string {
   const tail = [m.frequency, m.food, m.duration].map((s) => s.trim()).filter(Boolean);
-  return `${index + 1}. ${medicineLabel(m)}${tail.length ? SEP + tail.join(SEP) : ""}`;
+  return `${index + 1}. ${lineLabel(m)}${tail.length ? SEP + tail.join(SEP) : ""}`;
 }
 
 /** Serialises the structured draft into the appointments.prescription text. */
@@ -132,8 +138,18 @@ function isDuration(s: string): boolean {
   return /^\d+\s*(day|days|week|weeks|month|months)$/i.test(s);
 }
 
-function splitLabel(label: string): { name: string; dose: string } {
-  // "Paracetamol 650 mg" -> name "Paracetamol", dose "650 mg".
+const NAME_DOSE_SEP = " · ";
+
+export function splitLabel(label: string): { name: string; dose: string } {
+  // Preferred: explicit separator written by formatMedicineLine.
+  const explicit = label.indexOf(NAME_DOSE_SEP);
+  if (explicit > 0) {
+    return {
+      name: label.slice(0, explicit).trim(),
+      dose: label.slice(explicit + NAME_DOSE_SEP.length).trim(),
+    };
+  }
+  // Legacy lines without the separator: "Paracetamol 650 mg" -> dose "650 mg".
   const m = /^(.*?\S)\s+(\d[\d.]*\s*(?:mg|mcg|g|ml|iu|%)\b.*)$/i.exec(label);
   if (m) return { name: m[1]!.trim(), dose: m[2]!.trim() };
   return { name: label.trim(), dose: "" };
