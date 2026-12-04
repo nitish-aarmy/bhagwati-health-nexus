@@ -37,6 +37,8 @@ export type LocalDbPayload = {
     pharmacy_inventory: LocalDbRecord[];
     pharmacy_dispenses: LocalDbRecord[];
     patient_consents?: LocalDbRecord[];
+    rx_templates?: LocalDbRecord[];
+    rx_favourite_medicines?: LocalDbRecord[];
     data_subject_requests?: LocalDbRecord[];
   };
 };
