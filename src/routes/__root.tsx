@@ -122,7 +122,13 @@ function RootShell({ children }: { children: ReactNode }) {
   );
 }
 
-export function RootContent({ queryClient, outletContent }: { queryClient: QueryClient; outletContent?: ReactNode }) {
+export function RootContent({
+  queryClient,
+  outletContent,
+}: {
+  queryClient: QueryClient;
+  outletContent?: ReactNode;
+}) {
   return (
     <QueryClientProvider client={queryClient}>
       {outletContent ?? <Outlet />}

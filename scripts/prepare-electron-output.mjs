@@ -1,12 +1,12 @@
-import fs from 'fs/promises';
-import path from 'path';
-import { execFileSync } from 'child_process';
-import { fileURLToPath } from 'url';
+import fs from "fs/promises";
+import path from "path";
+import { execFileSync } from "child_process";
+import { fileURLToPath } from "url";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const projectRoot = path.resolve(__dirname, '..');
-const targetDir = path.join(projectRoot, 'dist-electron');
+const projectRoot = path.resolve(__dirname, "..");
+const targetDir = path.join(projectRoot, "dist-electron");
 
 async function exists(candidate) {
   try {
@@ -17,13 +17,13 @@ async function exists(candidate) {
   }
 }
 
-const sourceDir = path.join(projectRoot, '.output');
+const sourceDir = path.join(projectRoot, ".output");
 if (!(await exists(sourceDir))) {
-  console.log('No .output bundle found. Running the Vite build to create it...');
-  const buildCommand = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-  execFileSync(buildCommand, ['vite', 'build'], {
+  console.log("No .output bundle found. Running the Vite build to create it...");
+  const buildCommand = process.platform === "win32" ? "npx.cmd" : "npx";
+  execFileSync(buildCommand, ["vite", "build"], {
     cwd: projectRoot,
-    stdio: 'inherit',
+    stdio: "inherit",
   });
 }
 
@@ -39,7 +39,7 @@ async function removeDirWithRetry(dir, retries = 8, delayMs = 500) {
       return;
     } catch (error) {
       lastError = error;
-      if (error && error.code !== 'EBUSY') {
+      if (error && error.code !== "EBUSY") {
         throw error;
       }
       if (attempt < retries) {

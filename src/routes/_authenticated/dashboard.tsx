@@ -7,7 +7,13 @@ import { StatCard, EmptyState } from "@/components/StatCard";
 import { Badge } from "@/components/ui/badge";
 import { useCurrentUser } from "@/hooks/useAuth";
 import { formatCurrency } from "@/lib/audit";
-import { appointmentsQuery, followUpsQuery, invoicesQuery, labOrdersQuery, patientsQuery } from "@/lib/queries";
+import {
+  appointmentsQuery,
+  followUpsQuery,
+  invoicesQuery,
+  labOrdersQuery,
+  patientsQuery,
+} from "@/lib/queries";
 import { primaryRoleLabel } from "@/lib/roles";
 import { guardModuleAccess } from "@/lib/route-guards";
 
@@ -31,7 +37,9 @@ function DashboardPage() {
   const followUps = useQuery(followUpsQuery());
 
   const todayAppointments = (appointments.data ?? []).filter((a) => isToday(a.scheduled_at));
-  const pendingLabs = (labs.data ?? []).filter((l) => l.status !== "approved" && l.status !== "cancelled");
+  const pendingLabs = (labs.data ?? []).filter(
+    (l) => l.status !== "approved" && l.status !== "cancelled",
+  );
   const collectedToday = (invoices.data ?? [])
     .filter((i) => isToday(i.created_at))
     .reduce((sum, i) => sum + Number(i.paid_amount), 0);
@@ -51,29 +59,62 @@ function DashboardPage() {
       />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Registered patients" value={patients.data?.length ?? 0} icon={Users} hint="Total in registry" />
-        <StatCard label="Today's appointments" value={todayAppointments.length} icon={CalendarDays} hint="OPD & consultations" />
-        <StatCard label="Pending lab reports" value={pendingLabs.length} icon={FlaskConical} hint="Awaiting approval" />
-        <StatCard label="Collected today" value={formatCurrency(collectedToday)} icon={IndianRupee} hint={`${formatCurrency(outstanding)} outstanding`} />
+        <StatCard
+          label="Registered patients"
+          value={patients.data?.length ?? 0}
+          icon={Users}
+          hint="Total in registry"
+        />
+        <StatCard
+          label="Today's appointments"
+          value={todayAppointments.length}
+          icon={CalendarDays}
+          hint="OPD & consultations"
+        />
+        <StatCard
+          label="Pending lab reports"
+          value={pendingLabs.length}
+          icon={FlaskConical}
+          hint="Awaiting approval"
+        />
+        <StatCard
+          label="Collected today"
+          value={formatCurrency(collectedToday)}
+          icon={IndianRupee}
+          hint={`${formatCurrency(outstanding)} outstanding`}
+        />
       </div>
 
       <div className="mt-6 grid gap-4 lg:grid-cols-2">
         <section className="neo p-5">
           <h2 className="mb-4 font-display text-lg font-semibold">Today's queue</h2>
           {todayAppointments.length === 0 ? (
-            <EmptyState title="No appointments today" description="Book a walk-in or scheduled appointment from the Appointments module." />
+            <EmptyState
+              title="No appointments today"
+              description="Book a walk-in or scheduled appointment from the Appointments module."
+            />
           ) : (
             <ul className="space-y-2">
               {todayAppointments.slice(0, 8).map((a) => (
-                <li key={a.id} className="flex items-center justify-between rounded-xl bg-muted/40 px-3 py-2.5">
+                <li
+                  key={a.id}
+                  className="flex items-center justify-between rounded-xl bg-muted/40 px-3 py-2.5"
+                >
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">{a.patients?.full_name ?? "Patient"}</p>
+                    <p className="truncate text-sm font-medium">
+                      {a.patients?.full_name ?? "Patient"}
+                    </p>
                     <p className="text-xs text-muted-foreground">
                       Token {a.token_number ?? "—"} · {a.department ?? "General"} ·{" "}
-                      {new Date(a.scheduled_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                      {new Date(a.scheduled_at).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
                     </p>
                   </div>
-                  <Badge variant="secondary">{String(a.status ?? "scheduled").replace(/_/g, " ")}</Badge>
+                  <Badge variant="secondary">
+                    {String(a.status ?? "scheduled").replace(/_/g, " ")}
+                  </Badge>
                 </li>
               ))}
             </ul>
@@ -83,13 +124,21 @@ function DashboardPage() {
         <section className="neo p-5">
           <h2 className="mb-4 font-display text-lg font-semibold">Follow-ups due</h2>
           {dueFollowUps.length === 0 ? (
-            <EmptyState title="Nothing pending" description="The follow-up engine will surface medicine, payment and revisit reminders here." />
+            <EmptyState
+              title="Nothing pending"
+              description="The follow-up engine will surface medicine, payment and revisit reminders here."
+            />
           ) : (
             <ul className="space-y-2">
               {dueFollowUps.slice(0, 8).map((f) => (
-                <li key={f.id} className="flex items-center justify-between rounded-xl bg-muted/40 px-3 py-2.5">
+                <li
+                  key={f.id}
+                  className="flex items-center justify-between rounded-xl bg-muted/40 px-3 py-2.5"
+                >
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">{f.patients?.full_name ?? "Patient"}</p>
+                    <p className="truncate text-sm font-medium">
+                      {f.patients?.full_name ?? "Patient"}
+                    </p>
                     <p className="truncate text-xs text-muted-foreground">{f.message ?? f.type}</p>
                   </div>
                   <Badge variant="outline">{f.due_date}</Badge>

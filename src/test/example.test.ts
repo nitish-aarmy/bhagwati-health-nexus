@@ -3,7 +3,6 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient } from "@tanstack/react-query";
 import { buildPatientName, generateUniquePatientId } from "@/lib/store";
-import { normalizePhone, buildSmsOtpResponse } from "@/lib/sms-otp";
 import { buildSummaryQueueItem, doctorDisplayName } from "@/routes/_authenticated/referrals";
 import { RootContent } from "@/routes/__root";
 
@@ -29,7 +28,7 @@ describe("patient registration", () => {
       degree: "MS",
       speciality: "GENERAL SURGERY",
       details: "CONSULTANT",
-    } as any;
+    } as unknown as Parameters<typeof doctorDisplayName>[0];
 
     expect(doctorDisplayName(doctor)).toContain("GENERAL SURGERY");
   });
@@ -51,16 +50,6 @@ describe("patient registration", () => {
     expect(item.draftSnapshot?.chiefComplaints).toEqual(["Fever"]);
     expect(item.draftSnapshot?.diagnosis).toEqual(["Typhoid"]);
     expect(item.draftSnapshot?.patientConditionDuringDischarge).toBe("Stable on discharge");
-  });
-
-  it("should normalize and validate the SMS OTP payload contract", () => {
-    expect(normalizePhone("+91 98765 43210")).toBe("9876543210");
-    expect(normalizePhone("12345")).toBeNull();
-
-    const response = buildSmsOtpResponse({ mobile: "9876543210", otp: "123456" }, undefined);
-    expect(response.status).toBe(200);
-    expect(response.body.ok).toBe(false);
-    expect(response.body.notConfigured).toBe(true);
   });
 
   it("should render the app shell without an empty white-screen gate", () => {

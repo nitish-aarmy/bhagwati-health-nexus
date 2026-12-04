@@ -44,8 +44,11 @@ export const ADMIN_ROLES: AppRole[] = ["super_admin", "owner", "admin"];
 export type ModuleKey =
   | "dashboard"
   | "patients"
+  | "enquiries"
   | "appointments"
+  | "ipd"
   | "laboratory"
+  | "pharmacy"
   | "billing"
   | "followups"
   | "calls"
@@ -60,18 +63,25 @@ const FINANCE: AppRole[] = ["billing", "accountant", "pharmacist"];
 export const MODULE_ACCESS: Record<ModuleKey, AppRole[]> = {
   dashboard: [...ADMIN_ROLES, ...CLINICAL, ...FRONT_DESK, ...FINANCE],
   patients: [...ADMIN_ROLES, ...CLINICAL, ...FRONT_DESK, ...FINANCE],
+  enquiries: [...ADMIN_ROLES, ...FRONT_DESK],
   appointments: [...ADMIN_ROLES, ...CLINICAL, ...FRONT_DESK],
+  ipd: [...ADMIN_ROLES, "doctor", "nurse", "receptionist"],
   laboratory: [...ADMIN_ROLES, "doctor", "pathologist", "lab_technician", "radiologist", "nurse"],
+  pharmacy: [...ADMIN_ROLES, "pharmacist", "doctor", "billing", "accountant"],
   billing: [...ADMIN_ROLES, ...FINANCE, "receptionist"],
   followups: [...ADMIN_ROLES, ...FRONT_DESK, "nurse"],
   calls: [...ADMIN_ROLES, ...FRONT_DESK],
   administration: ADMIN_ROLES,
-  referrals: [...ADMIN_ROLES, ...CLINICAL, ...FRONT_DESK, ...FINANCE],
+  // Discharge/referral summaries are clinical documents and pull lab results:
+  // clinical staff only (SEC-5). Front desk and finance were removed.
+  referrals: [...ADMIN_ROLES, ...CLINICAL],
   portal: ["patient"],
 };
 
 function normalizedRoles(roles: AppRole[] | null | undefined): AppRole[] {
-  return Array.isArray(roles) ? roles.filter((role): role is AppRole => typeof role === "string") : [];
+  return Array.isArray(roles)
+    ? roles.filter((role): role is AppRole => typeof role === "string")
+    : [];
 }
 
 export function canAccess(module: ModuleKey, roles: AppRole[] | null | undefined): boolean {
@@ -101,8 +111,6 @@ export function isAdmin(roles: AppRole[] | null | undefined): boolean {
 export function primaryRoleLabel(roles: AppRole[] | null | undefined): string {
   const safeRoles = normalizedRoles(roles);
   if (safeRoles.length === 0) return "No role assigned";
-  const ordered = [...safeRoles].sort(
-    (a, b) => APP_ROLES.indexOf(a) - APP_ROLES.indexOf(b),
-  );
+  const ordered = [...safeRoles].sort((a, b) => APP_ROLES.indexOf(a) - APP_ROLES.indexOf(b));
   return ROLE_LABELS[ordered[0]!];
 }

@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Poppins:wght@400;500;600;700;800&display=swap');
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Poppins:wght@400;500;600;700;800&display=swap");
 
 @tailwind base;
 @tailwind components;
@@ -64,11 +64,16 @@
 
   body {
     @apply bg-background text-foreground font-sans;
-    font-family: 'Inter', sans-serif;
+    font-family: "Inter", sans-serif;
   }
 
-  h1, h2, h3, h4, h5, h6 {
-    font-family: 'Poppins', sans-serif;
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: "Poppins", sans-serif;
   }
 }
 
@@ -82,7 +87,11 @@
   }
 
   .neo-convex {
-    background: linear-gradient(145deg, hsl(var(--neo-shadow-light)), hsl(var(--neo-shadow-dark) / 0.3));
+    background: linear-gradient(
+      145deg,
+      hsl(var(--neo-shadow-light)),
+      hsl(var(--neo-shadow-dark) / 0.3)
+    );
     box-shadow:
       6px 6px 12px hsl(var(--neo-shadow-dark)),
       -6px -6px 12px hsl(var(--neo-shadow-light));
@@ -90,7 +99,11 @@
   }
 
   .neo-concave {
-    background: linear-gradient(145deg, hsl(var(--neo-shadow-dark) / 0.15), hsl(var(--neo-shadow-light)));
+    background: linear-gradient(
+      145deg,
+      hsl(var(--neo-shadow-dark) / 0.15),
+      hsl(var(--neo-shadow-light))
+    );
     box-shadow:
       inset 4px 4px 8px hsl(var(--neo-shadow-dark) / 0.4),
       inset -4px -4px 8px hsl(var(--neo-shadow-light));
@@ -119,7 +132,8 @@
       -2px -2px 4px hsl(var(--neo-shadow-light));
   }
 
-  .neo-btn:active, .neo-btn.active {
+  .neo-btn:active,
+  .neo-btn.active {
     box-shadow:
       inset 3px 3px 6px hsl(var(--neo-shadow-dark)),
       inset -3px -3px 6px hsl(var(--neo-shadow-light));

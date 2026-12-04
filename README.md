@@ -11,22 +11,36 @@ npm install
 npm run dev
 ```
 
-### Default Demo Accounts
+### First run (offline / local mode)
 
-- Admin
-	- Email: `admin@bhagwati.local`
-	- Password: `Admin@12345`
-- Patient
-	- Email: `patient@bhagwati.local`
-	- Password: `Patient@12345`
-	- Mobile login: `9999999902` / `Patient@12345`
+There are no built-in accounts or default passwords. On first launch the sign-in
+page shows **Create the administrator account**: enter a name, email and a strong
+password (12+ characters, upper/lower case, digit, symbol). That administrator then
+adds staff from Administration. Offline passwords are stored only as PBKDF2-SHA256
+hashes (`src/lib/local-password.ts`); databases from older builds that still hold
+clear-text passwords are upgraded automatically on load.
+
+- Anyone signed in can change their password under **My account** (sidebar).
+- In offline mode, Administration has **Add staff login** and a **Reset password**
+  button per person. Both set a temporary password that must be changed at the
+  next sign-in. Signing in with an old published demo password (`Admin@12345`,
+  `Patient@12345`) also forces an immediate change.
+
+### Desktop app (Windows)
+
+`npm run electron:build` builds a portable Windows `.exe` (Electron 45). Code signing
+is optional; see `docs/runbooks/DESKTOP_BUILD.md`.
+
+### Privacy (DPDP Act) — draft, needs legal review
+
+Patients see the privacy notice at `/privacy`. They give or withdraw consent and download their data under **Your data & privacy** in the portal, and can request erasure or correction there. Admins handle those requests in Administration. See `docs/runbooks/DPDP-1_consent_and_rights.md`.
 
 ### Patient Self Registration (Mobile)
 
 - Any new patient can create an account directly from the app using:
-	- Full name
-	- Mobile number
-	- Password
+  - Full name
+  - Mobile number
+  - Password
 - After registration, the patient account is auto-created with patient role and portal access.
 
 ### Patient Portal Highlights
@@ -52,22 +66,18 @@ Open **Administration** module to access:
 - Clearing browser site data/localStorage removes the data unless you exported a backup.
 - Encrypted backup import requires the same passphrase used during export.
 
-### Real Mobile OTP (Fast2SMS)
+### Password reset by SMS (Fast2SMS)
 
-To enable real SMS delivery for password reset OTP, create a `.env` file in project root with:
+Password-reset OTPs are created, sent and checked only by the `password-reset`
+Supabase Edge Function (see `docs/runbooks/SEC-2_password_reset.md`). Set the
+Fast2SMS key as a Supabase secret, never in `.env`:
 
 ```bash
-FAST2SMS_API_KEY=your_fast2sms_api_key
-FAST2SMS_SENDER_ID=BHHOSP
-FAST2SMS_OTP_MESSAGE=Bhagwati Hospital OTP: {otp}. Valid for 10 minutes.
+supabase secrets set FAST2SMS_API_KEY=... FAST2SMS_SENDER_ID=BHHOSP
 ```
 
-Notes:
-
-- Restart dev server after updating `.env`.
-- If API key is not configured, app falls back to demo OTP display for testing.
-- For backward compatibility, `VITE_FAST2SMS_*` vars are still accepted but server-side vars are recommended.
-
+Offline/local mode has no SMS reset; an administrator resets passwords there.
+The app never shows an OTP on screen.
 
 You are a team of world-class software architects, UI/UX designers, healthcare software engineers, cybersecurity experts, database architects, DevOps engineers, mobile developers, Electron developers, React developers, Node.js developers, TypeScript experts, and healthcare workflow consultants.
 

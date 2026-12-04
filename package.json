@@ -17,7 +17,12 @@
     "preview": "node scripts/serve-built.mjs",
     "serve:built": "node scripts/serve-built.mjs",
     "lint": "eslint .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "typecheck": "tsc --noEmit",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:sql": "bash supabase/tests/run-local.sh",
+    "electron:linux-dir": "npm run build && electron-builder --linux dir --publish never"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
@@ -86,8 +91,8 @@
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.2.0",
     "@vitejs/plugin-react-swc": "^4.3.3",
-    "electron": "^26.6.10",
-    "electron-builder": "^24.13.3",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
     "eslint": "^9.32.0",
     "eslint-config-prettier": "^10.1.1",
     "eslint-plugin-prettier": "^5.2.6",
@@ -156,10 +161,13 @@
     },
     "nsis": {
       "artifactName": "Bhagwati-Health-Nexus-Setup-${version}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "dir"
+      ],
+      "executableName": "bhagwati-health-nexus",
+      "category": "Office"
     }
-  },
-  "devDependenciesExtras": {
-    "electron": "^26.2.0",
-    "electron-builder": "^24.7.0"
   }
 }

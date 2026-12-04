@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Session, User } from "@supabase/supabase-js";
 
-import { supabase } from "@/integrations/supabase/client";
+import { hydrateLocalDbFromServerDisk, supabase } from "@/integrations/supabase/client";
 import type { AppRole } from "@/lib/roles";
 
 export type StaffProfile = {
@@ -27,11 +27,13 @@ export function useSession() {
       setSession(next);
       setLoading(false);
     });
-    void supabase.auth.getSession().then(({ data }) => {
+    void (async () => {
+      await hydrateLocalDbFromServerDisk();
+      const { data } = await supabase.auth.getSession();
       if (!active) return;
       setSession(data.session);
       setLoading(false);
-    });
+    })();
     return () => {
       active = false;
       sub.subscription.unsubscribe();

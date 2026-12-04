@@ -81,7 +81,12 @@ export const TEST_CATEGORIES: TestCategory[] = [
     subcategories: [
       { id: "bilirubin_total", name: "Total Bilirubin", unit: "mg/dL", normalRange: "0.1-1.2" },
       { id: "bilirubin_direct", name: "Direct Bilirubin", unit: "mg/dL", normalRange: "0-0.3" },
-      { id: "bilirubin_indirect", name: "Indirect Bilirubin", unit: "mg/dL", normalRange: "0.1-0.9" },
+      {
+        id: "bilirubin_indirect",
+        name: "Indirect Bilirubin",
+        unit: "mg/dL",
+        normalRange: "0.1-0.9",
+      },
       { id: "sgot", name: "SGOT (AST)", unit: "U/L", normalRange: "8-45" },
       { id: "sgpt", name: "SGPT (ALT)", unit: "U/L", normalRange: "7-56" },
       { id: "alp", name: "Alkaline Phosphatase", unit: "U/L", normalRange: "44-147" },
@@ -210,9 +215,7 @@ export const TEST_CATEGORIES: TestCategory[] = [
     id: "urine_pregnancy",
     name: "Urine Pregnancy Test (UPT)",
     type: "urine",
-    subcategories: [
-      { id: "upt", name: "hCG (Urine)", unit: "", normalRange: "Negative" },
-    ],
+    subcategories: [{ id: "upt", name: "hCG (Urine)", unit: "", normalRange: "Negative" }],
   },
   {
     id: "urine_microalbumin",
@@ -239,9 +242,7 @@ export const TEST_CATEGORIES: TestCategory[] = [
     id: "urine_sugar",
     name: "Urine Sugar (Benedict's Test)",
     type: "urine",
-    subcategories: [
-      { id: "urine_sugar_val", name: "Urine Sugar", unit: "", normalRange: "Nil" },
-    ],
+    subcategories: [{ id: "urine_sugar_val", name: "Urine Sugar", unit: "", normalRange: "Nil" }],
   },
   // OTHER TESTS
   {

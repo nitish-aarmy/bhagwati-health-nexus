@@ -1,5 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Activity, CalendarDays, CreditCard, LogOut, ShieldCheck } from "lucide-react";
+import { Activity, CalendarDays, CreditCard, KeyRound, LogOut, ShieldCheck } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { BrandMark } from "@/components/AppShell";
@@ -36,10 +36,16 @@ export function PatientShell({ children }: { children: ReactNode }) {
 
         <div className="grid gap-6 lg:grid-cols-[300px_1fr]">
           <aside className="neo self-start p-4">
-            <p className="mb-3 text-xs uppercase tracking-wide text-muted-foreground">Patient profile</p>
+            <p className="mb-3 text-xs uppercase tracking-wide text-muted-foreground">
+              Patient profile
+            </p>
             <div className="neo-inset p-3">
-              <p className="truncate text-sm font-semibold">{profile?.full_name || user?.email || "Patient"}</p>
-              <p className="mt-1 text-xs text-muted-foreground">Self-service care and billing console</p>
+              <p className="truncate text-sm font-semibold">
+                {profile?.full_name || user?.email || "Patient"}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Self-service care and billing console
+              </p>
             </div>
 
             <nav className="mt-4 space-y-2">
@@ -70,9 +76,14 @@ export function PatientShell({ children }: { children: ReactNode }) {
               <QuickCard icon={CreditCard} label="Payments & Due" />
             </div>
 
+            <Button asChild variant="ghost" className="mt-4 w-full justify-start gap-2">
+              <Link to="/account">
+                <KeyRound className="size-4" /> My account
+              </Link>
+            </Button>
             <Button
               variant="ghost"
-              className="mt-4 w-full justify-start gap-2"
+              className="w-full justify-start gap-2"
               onClick={() => void signOut()}
             >
               <LogOut className="size-4" /> Sign out

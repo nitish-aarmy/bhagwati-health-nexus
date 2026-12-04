@@ -10,10 +10,9 @@ export const patientsQuery = (search: string) =>
         .select("*")
         .order("created_at", { ascending: false })
         .limit(100);
-      const term = search.trim();
+      const term = search.trim().replace(/[,%()]/g, "");
       if (term) {
-        // Local supabase client extracts the term from %...% pattern and searches all string fields
-        query = query.or(`%${term}%`);
+        query = query.or(`full_name.ilike.%${term}%,phone.ilike.%${term}%,uhid.ilike.%${term}%`);
       }
       const { data, error } = await query;
       if (error) throw error;
@@ -130,6 +129,62 @@ export const enquiriesQuery = () =>
         .from("enquiries")
         .select("*")
         .order("created_at", { ascending: false })
+        .limit(200);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
+export const ipdAdmissionsQuery = () =>
+  queryOptions({
+    queryKey: ["ipd-admissions"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("ipd_admissions")
+        .select("*, patients(full_name, uhid, phone)")
+        .order("admitted_at", { ascending: false })
+        .limit(200);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
+export const pharmacyInventoryQuery = () =>
+  queryOptions({
+    queryKey: ["pharmacy-inventory"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("pharmacy_inventory")
+        .select("*")
+        .order("expiry_date", { ascending: true })
+        .limit(200);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
+export const pharmacyDispensesQuery = () =>
+  queryOptions({
+    queryKey: ["pharmacy-dispenses"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("pharmacy_dispenses")
+        .select("*, patients(full_name, uhid, phone)")
+        .order("dispensed_at", { ascending: false })
+        .limit(200);
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
+export const referralSummariesQuery = () =>
+  queryOptions({
+    queryKey: ["referral-summaries"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("referral_summaries")
+        .select("*")
+        .order("updated_at", { ascending: false })
         .limit(200);
       if (error) throw error;
       return data ?? [];

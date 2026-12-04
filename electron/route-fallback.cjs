@@ -1,23 +1,23 @@
-const fs = require('fs');
-const path = require('path');
+const fs = require("fs");
+const path = require("path");
 
-function isFilesystemAssetRequest(pathname = '/', isPackaged = false) {
-  if (!pathname || pathname === '') {
+function isFilesystemAssetRequest(pathname = "/", isPackaged = false) {
+  if (!pathname || pathname === "") {
     return false;
   }
 
-  if (pathname.startsWith('/api') || pathname.startsWith('/_')) {
+  if (pathname.startsWith("/api") || pathname.startsWith("/_")) {
     return false;
   }
 
-  if (pathname.includes('..')) {
+  if (pathname.includes("..")) {
     return false;
   }
 
   const isSourceModuleRequest =
-    pathname.startsWith('/@') ||
-    pathname.startsWith('/src/') ||
-    pathname.startsWith('/node_modules/');
+    pathname.startsWith("/@") ||
+    pathname.startsWith("/src/") ||
+    pathname.startsWith("/node_modules/");
 
   if (isPackaged && isSourceModuleRequest) {
     return false;
@@ -25,9 +25,9 @@ function isFilesystemAssetRequest(pathname = '/', isPackaged = false) {
 
   if (
     isSourceModuleRequest ||
-    pathname.startsWith('/assets/') ||
-    pathname.startsWith('/public/') ||
-    pathname.startsWith('/favicon')
+    pathname.startsWith("/assets/") ||
+    pathname.startsWith("/public/") ||
+    pathname.startsWith("/favicon")
   ) {
     return true;
   }
@@ -36,18 +36,20 @@ function isFilesystemAssetRequest(pathname = '/', isPackaged = false) {
   return hasFileExtension;
 }
 
-function shouldServeSpaIndex(pathname = '/', isPackaged = false) {
-  if (!pathname || pathname === '') {
+function shouldServeSpaIndex(pathname = "/", isPackaged = false) {
+  if (!pathname || pathname === "") {
     return true;
   }
 
-  if (pathname.startsWith('/api') || pathname.startsWith('/_')) {
+  if (pathname.startsWith("/api") || pathname.startsWith("/_")) {
     return false;
   }
 
   const isStaleSourceRequest =
     isPackaged &&
-    (pathname.startsWith('/@') || pathname.startsWith('/src/') || pathname.startsWith('/node_modules/'));
+    (pathname.startsWith("/@") ||
+      pathname.startsWith("/src/") ||
+      pathname.startsWith("/node_modules/"));
 
   if (isStaleSourceRequest || isFilesystemAssetRequest(pathname, isPackaged)) {
     return false;
@@ -56,7 +58,7 @@ function shouldServeSpaIndex(pathname = '/', isPackaged = false) {
   return true;
 }
 
-function resolveAssetRoot(assetRoot = '') {
+function resolveAssetRoot(assetRoot = "") {
   const seen = new Set();
   const candidates = [];
 
@@ -78,26 +80,26 @@ function resolveAssetRoot(assetRoot = '') {
     }
 
     pushCandidate(root);
-    pushCandidate(path.join(root, 'assets'));
-    pushCandidate(path.join(root, 'public'));
-    pushCandidate(path.join(root, 'public', 'assets'));
-    pushCandidate(path.join(root, 'dist-electron'));
-    pushCandidate(path.join(root, 'dist-electron', 'public'));
-    pushCandidate(path.join(root, 'dist-electron', 'public', 'assets'));
-    pushCandidate(path.join(root, '.output'));
-    pushCandidate(path.join(root, '.output', 'public'));
-    pushCandidate(path.join(root, '.output', 'public', 'assets'));
+    pushCandidate(path.join(root, "assets"));
+    pushCandidate(path.join(root, "public"));
+    pushCandidate(path.join(root, "public", "assets"));
+    pushCandidate(path.join(root, "dist-electron"));
+    pushCandidate(path.join(root, "dist-electron", "public"));
+    pushCandidate(path.join(root, "dist-electron", "public", "assets"));
+    pushCandidate(path.join(root, ".output"));
+    pushCandidate(path.join(root, ".output", "public"));
+    pushCandidate(path.join(root, ".output", "public", "assets"));
 
     const parent = path.dirname(root);
     if (parent && parent !== root) {
-      pushCandidate(path.join(parent, 'public'));
-      pushCandidate(path.join(parent, 'public', 'assets'));
-      pushCandidate(path.join(parent, 'dist-electron'));
-      pushCandidate(path.join(parent, 'dist-electron', 'public'));
-      pushCandidate(path.join(parent, 'dist-electron', 'public', 'assets'));
-      pushCandidate(path.join(parent, '.output'));
-      pushCandidate(path.join(parent, '.output', 'public'));
-      pushCandidate(path.join(parent, '.output', 'public', 'assets'));
+      pushCandidate(path.join(parent, "public"));
+      pushCandidate(path.join(parent, "public", "assets"));
+      pushCandidate(path.join(parent, "dist-electron"));
+      pushCandidate(path.join(parent, "dist-electron", "public"));
+      pushCandidate(path.join(parent, "dist-electron", "public", "assets"));
+      pushCandidate(path.join(parent, ".output"));
+      pushCandidate(path.join(parent, ".output", "public"));
+      pushCandidate(path.join(parent, ".output", "public", "assets"));
     }
   };
 
@@ -111,8 +113,10 @@ function resolveAssetRoot(assetRoot = '') {
     let assetDir = candidate;
     if (fs.statSync(candidate).isDirectory()) {
       const entries = fs.readdirSync(candidate, { withFileTypes: true });
-      const containsAssets = entries.some((entry) => entry.isDirectory() && entry.name === 'assets');
-      assetDir = containsAssets ? path.join(candidate, 'assets') : candidate;
+      const containsAssets = entries.some(
+        (entry) => entry.isDirectory() && entry.name === "assets",
+      );
+      assetDir = containsAssets ? path.join(candidate, "assets") : candidate;
     }
 
     if (!fs.existsSync(assetDir)) {
@@ -121,7 +125,7 @@ function resolveAssetRoot(assetRoot = '') {
 
     const assetEntries = fs.readdirSync(assetDir, { withFileTypes: true });
     const hasBundleAssets = assetEntries.some((entry) => {
-      if (entry.name.startsWith('.')) {
+      if (entry.name.startsWith(".")) {
         return false;
       }
       return /\.(js|css)$/i.test(entry.name);
@@ -132,10 +136,10 @@ function resolveAssetRoot(assetRoot = '') {
     }
   }
 
-  return assetRoot || '';
+  return assetRoot || "";
 }
 
-function normalizeBuiltHtmlTemplate(html = '', assetRoot = '', isPackaged = false) {
+function normalizeBuiltHtmlTemplate(html = "", assetRoot = "", isPackaged = false) {
   if (!html || !isPackaged) {
     return html;
   }
@@ -145,11 +149,9 @@ function normalizeBuiltHtmlTemplate(html = '', assetRoot = '', isPackaged = fals
     return html;
   }
 
-  const files = fs.readdirSync(resolvedAssetRoot).filter((entry) => !entry.startsWith('.'));
-  const cssFiles = files.filter((file) => file.endsWith('.css')).sort();
-  const jsFiles = files
-    .filter((file) => file.endsWith('.js') && !file.endsWith('.map'))
-    .sort();
+  const files = fs.readdirSync(resolvedAssetRoot).filter((entry) => !entry.startsWith("."));
+  const cssFiles = files.filter((file) => file.endsWith(".css")).sort();
+  const jsFiles = files.filter((file) => file.endsWith(".js") && !file.endsWith(".map")).sort();
   const entryFile = jsFiles.find((file) => /^index[-.]/.test(file)) || jsFiles[0];
 
   if (!entryFile) {
@@ -158,7 +160,7 @@ function normalizeBuiltHtmlTemplate(html = '', assetRoot = '', isPackaged = fals
 
   const cssMarkup = cssFiles
     .map((file) => `    <link rel="stylesheet" href="/assets/${file}" />`)
-    .join('\n');
+    .join("\n");
   const scriptMarkup = `    <script type="module" src="/assets/${entryFile}"></script>`;
 
   const staleScriptPatterns = [
@@ -177,25 +179,39 @@ function normalizeBuiltHtmlTemplate(html = '', assetRoot = '', isPackaged = fals
 
   const staleLinkPattern = /<link\b[^>]*href=["']\/@tanstack-start\/styles\.css[^"']*["'][^>]*>/i;
   if (staleLinkPattern.test(normalizedHtml)) {
-    normalizedHtml = normalizedHtml.replace(staleLinkPattern, '');
+    normalizedHtml = normalizedHtml.replace(staleLinkPattern, "");
   }
 
-  if (!normalizedHtml.includes('/assets/')) {
+  if (!normalizedHtml.includes("/assets/")) {
     normalizedHtml = normalizedHtml.replace(/<body[^>]*>/i, (match) => `${match}\n${scriptMarkup}`);
   }
 
-  if (!normalizedHtml.includes('/assets/') && cssFiles.length > 0) {
+  if (!normalizedHtml.includes("/assets/") && cssFiles.length > 0) {
     normalizedHtml = normalizedHtml.replace(/<body[^>]*>/i, (match) => `${match}\n${cssMarkup}`);
   }
 
   return normalizedHtml
-    .replace(/<script\b[^>]*type=["']module["'][^>]*src=["']\/assets\/[^"']+["'][^>]*><\/script>/i, scriptMarkup)
-    .replace(/<script\b[^>]*type=["']module["'][^>]*src=["']\/assets\/[^"']+["'][^>]*\/>/i, scriptMarkup)
+    .replace(
+      /<script\b[^>]*type=["']module["'][^>]*src=["']\/assets\/[^"']+["'][^>]*><\/script>/i,
+      scriptMarkup,
+    )
+    .replace(
+      /<script\b[^>]*type=["']module["'][^>]*src=["']\/assets\/[^"']+["'][^>]*\/>/i,
+      scriptMarkup,
+    )
     .replace(/<script\b[^>]*src=["']\/assets\/[^"']+["'][^>]*>/i, scriptMarkup)
-    .replace(/<link\b[^>]*rel=["']stylesheet["'][^>]*href=["']\/assets\/[^"']+["'][^>]*>/i, cssFiles.length > 0 ? cssMarkup.split('\n')[0] : '');
+    .replace(
+      /<link\b[^>]*rel=["']stylesheet["'][^>]*href=["']\/assets\/[^"']+["'][^>]*>/i,
+      cssFiles.length > 0 ? cssMarkup.split("\n")[0] : "",
+    );
 }
 
-function readPackagedHtmlShell(fallbackHtml = '', indexCandidates = [], assetRoot = '', isPackaged = false) {
+function readPackagedHtmlShell(
+  fallbackHtml = "",
+  indexCandidates = [],
+  assetRoot = "",
+  isPackaged = false,
+) {
   if (!isPackaged) {
     return fallbackHtml;
   }
@@ -208,10 +224,14 @@ function readPackagedHtmlShell(fallbackHtml = '', indexCandidates = [], assetRoo
     }
 
     try {
-      const fileContents = fs.readFileSync(candidatePath, 'utf-8');
-      return normalizeBuiltHtmlTemplate(fileContents, assetRoot || path.dirname(candidatePath), true);
+      const fileContents = fs.readFileSync(candidatePath, "utf-8");
+      return normalizeBuiltHtmlTemplate(
+        fileContents,
+        assetRoot || path.dirname(candidatePath),
+        true,
+      );
     } catch (error) {
-      if (error && error.code !== 'ENOENT') {
+      if (error && error.code !== "ENOENT") {
         throw error;
       }
     }

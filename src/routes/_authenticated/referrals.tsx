@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   FileText,
@@ -36,6 +36,8 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
+import type { Database, Json } from "@/integrations/supabase/types";
+import { recordAudit } from "@/lib/audit";
 import { formatDateDMY, formatDateTimeDMY } from "@/lib/utils";
 import { guardModuleAccess } from "@/lib/route-guards";
 import {
@@ -51,8 +53,18 @@ import {
   REFERRAL_TEMPLATES,
   TREATMENT_LIBRARY,
 } from "@/features/referral-summary/library";
-import { patientsQuery } from "@/lib/queries";
-import { EMPTY_MEDICATION_ROW, useReferralDraft } from "@/features/referral-summary/useReferralDraft";
+import { patientsQuery, referralSummariesQuery } from "@/lib/queries";
+import {
+  createEmptyDraft,
+  EMPTY_MEDICATION_ROW,
+  normalizeReferralDraft,
+  useReferralDraft,
+} from "@/features/referral-summary/useReferralDraft";
+import {
+  isReferralDraftCustomized,
+  mergeIpdHandoffIntoDraft,
+  validateReferralSearch,
+} from "@/features/referral-summary/handoff";
 import { toast } from "sonner";
 import { jsPDF } from "jspdf";
 
@@ -73,7 +85,16 @@ const DISCHARGE_SUMMARY_QUEUE_KEY = "bhagwati:discharge-summary-queue";
 const SUMMARY_SEQUENCE_KEY = "bhagwati:summary-sequence";
 
 const PRESET_MEDICINE_LIBRARY: MedicineLibraryItem[] = [];
-const MEDICINE_TYPES: NonNullable<MedicationRow["medicineType"]>[] = ["TAB", "CAPSULE", "SYP", "INJ", "IV", "FLUID", "OINTMENT", "OIL"];
+const MEDICINE_TYPES: NonNullable<MedicationRow["medicineType"]>[] = [
+  "TAB",
+  "CAPSULE",
+  "SYP",
+  "INJ",
+  "IV",
+  "FLUID",
+  "OINTMENT",
+  "OIL",
+];
 
 const DEFAULT_DOCTOR_PROFILE: DoctorProfile = {
   id: "default-sushil-kr-pandey",
@@ -86,7 +107,11 @@ const ALL_REPORTS_ATTACHED_TEST_ID = "all_reports_attached";
 const ALL_REPORTS_ATTACHED_LABEL = "ALL REPORTS ATTACHED";
 
 function createId() {
-  if (typeof globalThis !== "undefined" && globalThis.crypto && typeof globalThis.crypto.randomUUID === "function") {
+  if (
+    typeof globalThis !== "undefined" &&
+    globalThis.crypto &&
+    typeof globalThis.crypto.randomUUID === "function"
+  ) {
     return globalThis.crypto.randomUUID();
   }
   return `id_${Date.now().toString(36)}_${Math.random().toString(16).slice(2)}`;
@@ -129,7 +154,10 @@ function doctorPrintHtml(name: string) {
 }
 
 function doctorPrintRows(doctors: DoctorProfile[], fallbackDoctorName: string) {
-  const printableDoctors = doctors.length > 0 ? doctors : [{ id: "fallback", name: fallbackDoctorName, degree: "", details: "" }];
+  const printableDoctors =
+    doctors.length > 0
+      ? doctors
+      : [{ id: "fallback", name: fallbackDoctorName, degree: "", details: "" }];
   return printableDoctors
     .map((doctor, index) => {
       const nameParts = String(doctor.name || "-").split(",");
@@ -149,7 +177,10 @@ function doctorPrintValue(name: string) {
 }
 
 function toInvestigationId(prefix: string, name: string) {
-  return `${prefix}_${String(name).trim().toLowerCase().replace(/[^a-z0-9]+/g, "_")}`;
+  return `${prefix}_${String(name)
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")}`;
 }
 
 function financialYear() {
@@ -158,23 +189,80 @@ function financialYear() {
   return `${String(startYear).slice(-2)}-${String(startYear + 1).slice(-2)}`;
 }
 
-function nextSummaryId(summaryMode: SummaryMode) {
+function nextSummaryId(
+  summaryMode: SummaryMode,
+  existingSummaryIds: Iterable<string> = [],
+  options?: { persist?: boolean },
+) {
   const prefix = summaryMode === "referral_summary" ? "REF" : "DIS";
   const year = financialYear();
   const key = `${prefix}-${year}`;
+  const idPrefix = `BH/${prefix}/${year}`;
+  const existingSet = new Set<string>();
+  let maxExistingSeq = 0;
+
+  const collectId = (rawId: unknown) => {
+    const id = String(rawId ?? "").trim();
+    if (!id) return;
+    existingSet.add(id);
+    if (id.startsWith(idPrefix)) {
+      const suffix = id.slice(idPrefix.length);
+      if (/^\d+$/.test(suffix)) {
+        const parsedSeq = Number.parseInt(suffix, 10);
+        if (Number.isFinite(parsedSeq) && parsedSeq > maxExistingSeq) {
+          maxExistingSeq = parsedSeq;
+        }
+      }
+    }
+  };
+
+  for (const id of existingSummaryIds) {
+    collectId(id);
+  }
+  for (const item of readSummaryQueue()) {
+    collectId(item.summaryId);
+  }
+
   let sequence = 0;
   try {
     if (typeof window === "undefined" || !window.localStorage) {
-      sequence = Date.now() % 100000;
+      sequence = Math.max(maxExistingSeq + 1, Date.now() % 100000);
+      while (existingSet.has(`${idPrefix}${String(sequence).padStart(3, "0")}`)) {
+        sequence += 1;
+      }
     } else {
-      const stored = JSON.parse(window.localStorage.getItem(SUMMARY_SEQUENCE_KEY) || "{}") as Record<string, number>;
-      sequence = Number(stored[key] || 0) + 1;
-      window.localStorage.setItem(SUMMARY_SEQUENCE_KEY, JSON.stringify({ ...stored, [key]: sequence }));
+      let stored: Record<string, unknown> = {};
+      try {
+        const parsedStored = JSON.parse(
+          window.localStorage.getItem(SUMMARY_SEQUENCE_KEY) || "{}",
+        ) as unknown;
+        if (parsedStored && typeof parsedStored === "object" && !Array.isArray(parsedStored)) {
+          stored = parsedStored as Record<string, unknown>;
+        }
+      } catch {
+        stored = {};
+      }
+      const rawStoredSeq = Number(stored[key] ?? 0);
+      const storedSeq =
+        Number.isFinite(rawStoredSeq) && rawStoredSeq > 0 ? Math.floor(rawStoredSeq) : 0;
+      sequence = Math.max(storedSeq, maxExistingSeq) + 1;
+      while (existingSet.has(`${idPrefix}${String(sequence).padStart(3, "0")}`)) {
+        sequence += 1;
+      }
+      if (options?.persist !== false) {
+        window.localStorage.setItem(
+          SUMMARY_SEQUENCE_KEY,
+          JSON.stringify({ ...stored, [key]: sequence }),
+        );
+      }
     }
   } catch {
-    sequence = Date.now() % 100000;
+    sequence = Math.max(maxExistingSeq + 1, Date.now() % 100000);
+    while (existingSet.has(`${idPrefix}${String(sequence).padStart(3, "0")}`)) {
+      sequence += 1;
+    }
   }
-  return `BH/${prefix}/${year}${String(sequence).padStart(3, "0")}`;
+  return `${idPrefix}${String(sequence).padStart(3, "0")}`;
 }
 
 export function readSummaryQueue() {
@@ -182,7 +270,9 @@ export function readSummaryQueue() {
   try {
     const parsed = JSON.parse(window.localStorage.getItem(DISCHARGE_SUMMARY_QUEUE_KEY) || "[]");
     return Array.isArray(parsed)
-      ? parsed.filter((item): item is DischargeSummaryQueueItem => Boolean(item?.patientName && item?.preparedAt))
+      ? parsed.filter((item): item is DischargeSummaryQueueItem =>
+          Boolean(item?.patientName && item?.preparedAt),
+        )
       : [];
   } catch {
     return [] as DischargeSummaryQueueItem[];
@@ -195,16 +285,18 @@ export function buildSummaryQueueItem({
   summaryMode,
   status,
   draft,
+  summaryId,
 }: {
   patientId: string;
   patientName: string;
   summaryMode: SummaryMode;
   status: DischargeSummaryQueueItem["status"];
   draft: Partial<unknown>;
+  summaryId?: string;
 }): DischargeSummaryQueueItem {
   return {
     id: createId(),
-    summaryId: nextSummaryId(summaryMode),
+    summaryId: summaryId || nextSummaryId(summaryMode),
     patientId,
     patientName: toUpper(patientName),
     summaryMode,
@@ -219,6 +311,7 @@ import type {
   FollowUpPreset,
   InvestigationRecord,
   MedicationRow,
+  ReferralDraft,
   SummaryMode,
   SurgicalProcedureEntry,
 } from "@/features/referral-summary/types";
@@ -232,7 +325,6 @@ type MedicineLibraryItem = {
 
 // cleaned stray insertion removed above; helper functions and the main createReferralHtml
 // implementation follow later in this file.
-
 
 function foodTimingPrintLabel(value?: string) {
   if (!value) return "";
@@ -249,7 +341,8 @@ function foodTimingPrintLabel(value?: string) {
 }
 
 function medicationSchedulePrintBlock(row: MedicationRow) {
-  const line1 = `${row.medicineType ? `${row.medicineType} ` : ""}${row.medicineName || "DRUG"}`.trim();
+  const line1 =
+    `${row.medicineType ? `${row.medicineType} ` : ""}${row.medicineName || "DRUG"}`.trim();
   const foodLabel = foodTimingPrintLabel(row.foodTiming);
   const doseToken = row.dose?.trim() || "1";
   const doseLine = [doseToken, row.medicineType || "TAB", foodLabel].filter(Boolean).join(" ");
@@ -263,7 +356,9 @@ function medicationSchedulePrintBlock(row: MedicationRow) {
     .filter(Boolean)
     .join(" ");
   const duration = row.durationDays ? `${row.durationDays} DAYS` : "";
-  const scheduleLine = [timeParts || "", duration ? `FOR ${duration}` : ""].filter(Boolean).join(" ");
+  const scheduleLine = [timeParts || "", duration ? `FOR ${duration}` : ""]
+    .filter(Boolean)
+    .join(" ");
   return `${line1}\n${doseLine}${scheduleLine ? `\n${scheduleLine}` : ""}`;
 }
 
@@ -284,7 +379,9 @@ function formatInvestigationRecord(record: InvestigationRecord) {
 
 function formatInvestigationsForDocument(investigations: InvestigationRecord[]) {
   if (investigations.length === 0) return "-";
-  if (investigations.some((investigation) => investigation.testId === ALL_REPORTS_ATTACHED_TEST_ID)) {
+  if (
+    investigations.some((investigation) => investigation.testId === ALL_REPORTS_ATTACHED_TEST_ID)
+  ) {
     return ALL_REPORTS_ATTACHED_LABEL.replace(/ALL\s*/i, "");
   }
   const withInlineReportTag = investigations.map(formatInvestigationRecord).join(", ");
@@ -313,11 +410,13 @@ function createReferralHtml({
 }) {
   const medicationLines = [...draft.savedMedicationEntries, ...draft.medication]
     .filter((m) => m.medicineName.trim().length > 0)
-      .map(medicationSchedulePrintBlock);
+    .map(medicationSchedulePrintBlock);
 
-  const summaryLabel = draft.summaryMode === "referral_summary" ? "REFERRAL SUMMARY" : "DISCHARGE SUMMARY";
+  const summaryLabel =
+    draft.summaryMode === "referral_summary" ? "REFERRAL SUMMARY" : "DISCHARGE SUMMARY";
   const summaryIdLabel = draft.summaryMode === "referral_summary" ? "Referral ID" : "Discharge ID";
-  const treatingDoctors = draft.doctors.length > 0 ? draft.doctors.map(doctorDisplayName) : [draft.doctorName || "-"];
+  const treatingDoctors =
+    draft.doctors.length > 0 ? draft.doctors.map(doctorDisplayName) : [draft.doctorName || "-"];
 
   // Keep primary patient identifiers on the left and admission details on the right.
   const patientDetailRows = `
@@ -337,38 +436,58 @@ function createReferralHtml({
   `;
 
   const clinicalPairs: Array<[string, string]> = [];
-  if (draft.chiefComplaints.length > 0) clinicalPairs.push(["Chief Complaints", joinNonEmpty(draft.chiefComplaints)]);
-  if (hasText(draft.patientHistory)) clinicalPairs.push(["Past Medical History", draft.patientHistory.toUpperCase()]);
+  if (draft.chiefComplaints.length > 0)
+    clinicalPairs.push(["Chief Complaints", joinNonEmpty(draft.chiefComplaints)]);
+  if (hasText(draft.patientHistory))
+    clinicalPairs.push(["Past Medical History", draft.patientHistory.toUpperCase()]);
   if (hasText(draft.allergies)) clinicalPairs.push(["Allergies", draft.allergies.toUpperCase()]);
   if (draft.provisionalDiagnosisText && draft.provisionalDiagnosisText.trim().length > 0)
     clinicalPairs.push(["Discharge Diagnosis", draft.provisionalDiagnosisText.toUpperCase()]);
-  else if (draft.diagnosis.length > 0) clinicalPairs.push(["Discharge Diagnosis", joinNonEmpty(draft.diagnosis)]);
-  if (draft.investigations.length > 0) clinicalPairs.push(["Investigations", formatInvestigationsForDocument(draft.investigations)]);
-  if (draft.surgicalProcedures.length > 0) clinicalPairs.push(["Surgical Procedure", formatSurgicalProceduresForDocument(draft.surgicalProcedures)]);
-  if (draft.treatmentGiven.length > 0) clinicalPairs.push(["Medical Management", joinNonEmpty(draft.treatmentGiven)]);
-  const medicalManagementIndex = clinicalPairs.findIndex(([label]) => label === "Medical Management");
-  const initialClinicalPairs = medicalManagementIndex >= 0 ? clinicalPairs.slice(0, medicalManagementIndex) : clinicalPairs;
-  const postManagementPairs = medicalManagementIndex >= 0 ? clinicalPairs.slice(medicalManagementIndex) : [];
-  const detailsGrid = (pairs: Array<[string, string]>, className = "") => pairs.length
-    ? `
+  else if (draft.diagnosis.length > 0)
+    clinicalPairs.push(["Discharge Diagnosis", joinNonEmpty(draft.diagnosis)]);
+  if (draft.investigations.length > 0)
+    clinicalPairs.push(["Investigations", formatInvestigationsForDocument(draft.investigations)]);
+  if (draft.surgicalProcedures.length > 0)
+    clinicalPairs.push([
+      "Surgical Procedure",
+      formatSurgicalProceduresForDocument(draft.surgicalProcedures),
+    ]);
+  if (draft.treatmentGiven.length > 0)
+    clinicalPairs.push(["Medical Management", joinNonEmpty(draft.treatmentGiven)]);
+  const medicalManagementIndex = clinicalPairs.findIndex(
+    ([label]) => label === "Medical Management",
+  );
+  const initialClinicalPairs =
+    medicalManagementIndex >= 0 ? clinicalPairs.slice(0, medicalManagementIndex) : clinicalPairs;
+  const postManagementPairs =
+    medicalManagementIndex >= 0 ? clinicalPairs.slice(medicalManagementIndex) : [];
+  const detailsGrid = (pairs: Array<[string, string]>, className = "") =>
+    pairs.length
+      ? `
       <div class="details-grid ${className}">
         ${pairs
-          .map((p) => `<div class="label">${escapeHtml(p[0])}</div><div class="colon">:</div><div class="value">${escapeHtml(p[1])}</div>`)
+          .map(
+            (p) =>
+              `<div class="label">${escapeHtml(p[0])}</div><div class="colon">:</div><div class="value">${escapeHtml(p[1])}</div>`,
+          )
           .join("")}
       </div>
     `
-    : "";
+      : "";
   const clinicalRows = detailsGrid(initialClinicalPairs);
   const postManagementRows = detailsGrid(postManagementPairs, "flow-details-grid");
 
-  const summaryRows = hasText(draft.referralSummary) && draft.summaryMode === "referral_summary"
-    ? `<h2>Discharge Summary</h2><div class="summary-text">${escapeHtml(draft.referralSummary)}</div>`
-    : "";
+  const summaryRows =
+    hasText(draft.referralSummary) && draft.summaryMode === "referral_summary"
+      ? `<h2>Discharge Summary</h2><div class="summary-text">${escapeHtml(draft.referralSummary)}</div>`
+      : "";
 
   const referralPairs: Array<[string, string]> = [];
   if (hasText(draft.referralReason)) referralPairs.push(["Reason", draft.referralReason]);
-  if (hasText(draft.referredHospital)) referralPairs.push(["Referred Hospital", draft.referredHospital]);
-  if (hasText(draft.referredDepartment)) referralPairs.push(["Referred Department", draft.referredDepartment]);
+  if (hasText(draft.referredHospital))
+    referralPairs.push(["Referred Hospital", draft.referredHospital]);
+  if (hasText(draft.referredDepartment))
+    referralPairs.push(["Referred Department", draft.referredDepartment]);
   if (hasText(draft.referredDoctor)) referralPairs.push(["Referred Doctor", draft.referredDoctor]);
   if (hasText(draft.urgency)) referralPairs.push(["Urgency", draft.urgency]);
   if (hasText(draft.transferMode)) referralPairs.push(["Transfer Mode", draft.transferMode]);
@@ -377,21 +496,33 @@ function createReferralHtml({
     ? `
       <div class="details-grid">
         ${referralPairs
-          .map((p) => `<div class="label">${escapeHtml(p[0])}</div><div class="colon">:</div><div class="value">${escapeHtml(p[1])}</div>`)
+          .map(
+            (p) =>
+              `<div class="label">${escapeHtml(p[0])}</div><div class="colon">:</div><div class="value">${escapeHtml(p[1])}</div>`,
+          )
           .join("")}
       </div>
     `
     : "";
 
   const dischargePairs: Array<[string, string]> = [];
-  if (draft.dischargedToHome) dischargePairs.push(["Discharge Status", "PATIENT DISCHARGED TO HOME"]);
-  if (hasText(draft.patientConditionDuringDischarge)) dischargePairs.push(["Patient Condition During Discharge", draft.patientConditionDuringDischarge.toUpperCase()]);
-  if (draft.dischargedWithoutConsent) dischargePairs.push(["Discharge Status", "PATIENT DISCHARGED WITHOUT DOCTOR CONSENT"]);
+  if (draft.dischargedToHome)
+    dischargePairs.push(["Discharge Status", "PATIENT DISCHARGED TO HOME"]);
+  if (hasText(draft.patientConditionDuringDischarge))
+    dischargePairs.push([
+      "Patient Condition During Discharge",
+      draft.patientConditionDuringDischarge.toUpperCase(),
+    ]);
+  if (draft.dischargedWithoutConsent)
+    dischargePairs.push(["Discharge Status", "PATIENT DISCHARGED WITHOUT DOCTOR CONSENT"]);
   const dischargeOnlyRows = dischargePairs.length
     ? `
       <div class="details-grid">
         ${dischargePairs
-          .map((p) => `<div class="label">${escapeHtml(p[0])}</div><div class="colon">:</div><div class="value discharge-value"><div class="discharge-details">${escapeHtml(p[1])}</div></div>`)
+          .map(
+            (p) =>
+              `<div class="label">${escapeHtml(p[0])}</div><div class="colon">:</div><div class="value discharge-value"><div class="discharge-details">${escapeHtml(p[1])}</div></div>`,
+          )
           .join("")}
       </div>
     `
@@ -400,15 +531,20 @@ function createReferralHtml({
   const advicePairs: Array<[string, string]> = [];
   const followUpLabelText = formatFollowUpAfterLabel(draft.followUpDays, draft.customFollowUpDays);
   if (followUpLabelText) advicePairs.push(["Follow Ups After", followUpLabelText]);
-  if (draft.dietAdvice.length > 0) advicePairs.push(["Post Operative Precautionary Advice", joinNonEmpty(draft.dietAdvice)]);
+  if (draft.dietAdvice.length > 0)
+    advicePairs.push(["Post Operative Precautionary Advice", joinNonEmpty(draft.dietAdvice)]);
   if (draft.dos.length > 0) advicePairs.push(["Do's", joinNonEmpty(draft.dos)]);
   if (draft.donts.length > 0) advicePairs.push(["Don'ts", joinNonEmpty(draft.donts)]);
-  if (draft.emergencyWarnings.length > 0) advicePairs.push(["Emergency Warnings", joinNonEmpty(draft.emergencyWarnings)]);
+  if (draft.emergencyWarnings.length > 0)
+    advicePairs.push(["Emergency Warnings", joinNonEmpty(draft.emergencyWarnings)]);
   const adviceRows = advicePairs.length
     ? `
       <div class="details-grid">
         ${advicePairs
-          .map((p) => `<div class="label">${escapeHtml(p[0])}</div><div class="colon">:</div><div class="value">${escapeHtml(p[1])}</div>`)
+          .map(
+            (p) =>
+              `<div class="label">${escapeHtml(p[0])}</div><div class="colon">:</div><div class="value">${escapeHtml(p[1])}</div>`,
+          )
           .join("")}
       </div>
     `
@@ -522,6 +658,7 @@ function createReferralHtml({
 export const Route = createFileRoute("/_authenticated/referrals")({
   ssr: false,
   beforeLoad: guardModuleAccess("referrals"),
+  validateSearch: validateReferralSearch,
   component: ReferralsPage,
 });
 
@@ -532,33 +669,299 @@ const FOLLOW_UP_OPTIONS: Array<{ label: string; value: FollowUpPreset | 0 }> = [
   { label: "Custom", value: 0 },
 ];
 
+type PatientRow = Database["public"]["Tables"]["patients"]["Row"];
+type ReferralSummaryRow = Database["public"]["Tables"]["referral_summaries"]["Row"];
+
+type SavedSummaryEntry = {
+  id: string;
+  summary_id: string;
+  patient_id: string | null;
+  patient_name: string;
+  summary_mode: SummaryMode;
+  status: "draft" | "ready";
+  draft_snapshot: Record<string, unknown>;
+  updated_at: string;
+  source: "db" | "local";
+};
+
+function normalizeSummaryStatus(status: string): "draft" | "ready" {
+  return status === "draft" ? "draft" : "ready";
+}
+
 function ReferralsPage() {
+  const searchParams = Route.useSearch();
+  const queryClient = useQueryClient();
+
   const [search, setSearch] = useState("");
   const [patientId, setPatientId] = useState("");
+  const [activeSummaryId, setActiveSummaryId] = useState<string | null>(null);
+  const [summaryFilter, setSummaryFilter] = useState<"all" | "patient">("all");
   const [templateId, setTemplateId] = useState("");
   const [medicineLibrary, setMedicineLibrary] = useState<MedicineLibraryItem[]>([]);
   const [patientMedicineLibrary, setPatientMedicineLibrary] = useState<MedicineLibraryItem[]>([]);
-  const [newMedicineType, setNewMedicineType] = useState<NonNullable<MedicationRow["medicineType"]>>("TAB");
+  const [newMedicineType, setNewMedicineType] =
+    useState<NonNullable<MedicationRow["medicineType"]>>("TAB");
   const [newMedicineName, setNewMedicineName] = useState("");
   const [isAddMedicineDialogOpen, setIsAddMedicineDialogOpen] = useState(false);
   const [medicineSectionRefreshKey, setMedicineSectionRefreshKey] = useState(0);
   const [savedMedicationIds, setSavedMedicationIds] = useState<string[]>([]);
 
   const patients = useQuery(patientsQuery(search));
-  const selectedPatient = useMemo(
-    () => (patients.data ?? []).find((p) => p.id === patientId),
-    [patientId, patients.data],
+  const referralSummaries = useQuery(referralSummariesQuery());
+  const patientList = useMemo(() => (patients.data ?? []) as PatientRow[], [patients.data]);
+  const referralSummaryRows = useMemo(
+    () => (referralSummaries.data ?? []) as ReferralSummaryRow[],
+    [referralSummaries.data],
   );
 
-  const { draft, setDraft, lastSavedAt } = useReferralDraft(patientId);
+  const lookupPatientId = patientId || searchParams.patientId || "";
+  const singlePatientLookup = useQuery({
+    queryKey: ["referral-patient-lookup", lookupPatientId],
+    enabled:
+      Boolean(lookupPatientId) &&
+      patients.isFetched &&
+      !patientList.some((p) => p.id === lookupPatientId),
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("patients")
+        .select("*")
+        .eq("id", lookupPatientId)
+        .maybeSingle();
+      if (error) throw error;
+      return (data ?? null) as PatientRow | null;
+    },
+  });
+
+  const selectedPatient = useMemo(
+    () =>
+      patientList.find((p) => p.id === patientId) ??
+      (singlePatientLookup.data?.id === patientId ? singlePatientLookup.data : undefined),
+    [patientId, patientList, singlePatientLookup.data],
+  );
+
+  const selectablePatients = useMemo(() => {
+    if (selectedPatient && !patientList.some((p) => p.id === selectedPatient.id)) {
+      return [selectedPatient, ...patientList];
+    }
+    return patientList;
+  }, [patientList, selectedPatient]);
+
+  const { draft, setDraft, lastSavedAt, hydratedPatientId, loadDraft } =
+    useReferralDraft(patientId);
+
+  const migratedLegacyQueueRef = useRef(false);
+  const appliedHandoffKeyRef = useRef<string>("");
+  const hydratedDbPatientRef = useRef<string>("");
+
+  const hasHandoffParams = Boolean(
+    searchParams.patientId ||
+    searchParams.admissionId ||
+    searchParams.mode ||
+    searchParams.admittedAt ||
+    searchParams.dischargedAt ||
+    searchParams.doctorName ||
+    searchParams.ward ||
+    searchParams.bedNumber,
+  );
+  const handoffKey = useMemo(
+    () => (hasHandoffParams ? JSON.stringify(searchParams) : ""),
+    [hasHandoffParams, searchParams],
+  );
+
+  // One-time migration of legacy localStorage summary queue into referral_summaries
+  useEffect(() => {
+    if (!referralSummaries.isSuccess || migratedLegacyQueueRef.current) return;
+    migratedLegacyQueueRef.current = true;
+
+    const legacyItems = readSummaryQueue();
+    if (legacyItems.length === 0) return;
+
+    const existingIds = new Set(referralSummaryRows.map((row) => row.summary_id));
+    const missingItems = legacyItems.filter(
+      (item) => item.summaryId && !existingIds.has(item.summaryId),
+    );
+    if (missingItems.length === 0) return;
+
+    const rowsToMigrate = missingItems.map((item) => ({
+      summary_id: item.summaryId,
+      patient_id: item.patientId ? item.patientId : null,
+      patient_name: toUpper(item.patientName),
+      summary_mode:
+        item.summaryMode === "referral_summary" ? "referral_summary" : "discharge_summary",
+      status: normalizeSummaryStatus(item.status),
+      draft_snapshot: normalizeReferralDraft(item.draftSnapshot ?? {}, {
+        patientId: item.patientId ?? "",
+        summaryMode: item.summaryMode,
+        updatedAt: item.preparedAt,
+      }) as unknown as Json,
+      updated_at: item.preparedAt,
+    }));
+
+    void (async () => {
+      let migrated = false;
+      const { error } = await supabase
+        .from("referral_summaries")
+        .upsert(rowsToMigrate, { onConflict: "summary_id", ignoreDuplicates: true });
+
+      if (!error) {
+        migrated = true;
+      } else {
+        for (const row of rowsToMigrate) {
+          const singleRes = await supabase
+            .from("referral_summaries")
+            .upsert(row, { onConflict: "summary_id", ignoreDuplicates: true });
+          if (!singleRes.error) {
+            migrated = true;
+          } else if (row.patient_id) {
+            const orphanFallback = await supabase
+              .from("referral_summaries")
+              .upsert(
+                { ...row, patient_id: null },
+                { onConflict: "summary_id", ignoreDuplicates: true },
+              );
+            if (!orphanFallback.error) migrated = true;
+          }
+        }
+      }
+
+      if (migrated) {
+        await queryClient.invalidateQueries({ queryKey: referralSummariesQuery().queryKey });
+      }
+    })();
+  }, [queryClient, referralSummaryRows, referralSummaries.isSuccess]);
+
+  // Phase 1: Validate & select patient from IPD handoff search params
+  useEffect(() => {
+    if (!handoffKey || !searchParams.patientId) return;
+    if (appliedHandoffKeyRef.current === handoffKey) return;
+    if (!patients.isFetched) return;
+
+    const inList = patientList.find((p) => p.id === searchParams.patientId);
+    if (!inList && !singlePatientLookup.isFetched) return;
+
+    const found =
+      inList ??
+      (singlePatientLookup.data?.id === searchParams.patientId
+        ? singlePatientLookup.data
+        : undefined);
+
+    if (!found) {
+      appliedHandoffKeyRef.current = handoffKey;
+      if (patientId === searchParams.patientId) {
+        setPatientId("");
+      }
+      toast.warning("Linked patient from IPD handoff was not found. Select a patient manually.");
+      return;
+    }
+
+    if (patientId !== found.id) {
+      setActiveSummaryId(null);
+      setPatientId(found.id);
+    }
+  }, [
+    handoffKey,
+    patientId,
+    patientList,
+    patients.isFetched,
+    searchParams.patientId,
+    singlePatientLookup.data,
+    singlePatientLookup.isFetched,
+  ]);
+
+  // Phase 2: Hydrate uncustomized draft from DB snapshot and/or apply IPD handoff cleanly
+  useEffect(() => {
+    if (searchParams.patientId && patientId !== searchParams.patientId) {
+      if (appliedHandoffKeyRef.current !== handoffKey) return;
+    }
+    if (patientId && hydratedPatientId !== patientId) return;
+    if (referralSummaries.isLoading) return;
+
+    let workingDraft = draft;
+    let hydratedFromDb = false;
+
+    if (
+      patientId &&
+      hydratedDbPatientRef.current !== patientId &&
+      !lastSavedAt &&
+      !isReferralDraftCustomized(draft)
+    ) {
+      const matchingRows = referralSummaryRows.filter((row) => row.patient_id === patientId);
+      const preferredRow =
+        (searchParams.admissionId
+          ? matchingRows.find((row) => {
+              const snap = row.draft_snapshot as Record<string, unknown> | null;
+              return snap && snap["admissionId"] === searchParams.admissionId;
+            })
+          : undefined) ?? matchingRows[0];
+
+      if (preferredRow && preferredRow.draft_snapshot) {
+        const normalizedDbDraft = normalizeReferralDraft(
+          preferredRow.draft_snapshot as Record<string, unknown>,
+          {
+            patientId,
+            activeSummaryId: preferredRow.summary_id,
+            summaryMode:
+              preferredRow.summary_mode === "referral_summary"
+                ? "referral_summary"
+                : "discharge_summary",
+            updatedAt: preferredRow.updated_at,
+          },
+        );
+        workingDraft = normalizedDbDraft;
+        hydratedFromDb = true;
+        setActiveSummaryId(preferredRow.summary_id);
+        setTemplateId(normalizedDbDraft.templateId || "");
+      }
+      hydratedDbPatientRef.current = patientId;
+    } else if (patientId) {
+      hydratedDbPatientRef.current = patientId;
+    }
+
+    if (handoffKey && appliedHandoffKeyRef.current !== handoffKey) {
+      appliedHandoffKeyRef.current = handoffKey;
+      const merged = mergeIpdHandoffIntoDraft(workingDraft, searchParams, createId);
+      if (merged.applied) {
+        loadDraft(merged.nextDraft, patientId);
+        return;
+      }
+      if (merged.preservedExisting) {
+        if (hydratedFromDb) {
+          loadDraft(workingDraft, patientId);
+        }
+        toast.info("Loaded existing customized draft for this patient.");
+        return;
+      }
+    }
+
+    if (hydratedFromDb) {
+      loadDraft(workingDraft, patientId);
+    }
+  }, [
+    draft,
+    handoffKey,
+    hydratedPatientId,
+    lastSavedAt,
+    loadDraft,
+    patientId,
+    referralSummaries.isLoading,
+    referralSummaryRows,
+    searchParams,
+  ]);
 
   useEffect(() => {
+    if (patientId && hydratedPatientId !== patientId) return;
+    const draftSummaryId = draft.activeSummaryId?.trim() || null;
+    setActiveSummaryId((prev) => (prev === draftSummaryId ? prev : draftSummaryId));
+  }, [draft.activeSummaryId, hydratedPatientId, patientId]);
+
+  useEffect(() => {
+    if (patientId && hydratedPatientId !== patientId) return;
     if (draft.doctors.length > 0 || !draft.doctorName) return;
     setDraft((prev) => ({
       ...prev,
       doctors: [{ id: createId(), name: toUpper(prev.doctorName), degree: "", details: "" }],
     }));
-  }, [draft.doctorName, draft.doctors.length, setDraft]);
+  }, [draft.doctorName, draft.doctors.length, hydratedPatientId, patientId, setDraft]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -568,7 +971,9 @@ function ReferralsPage() {
       const normalized = (Array.isArray(parsed) ? parsed : [])
         .map((item) => {
           const name = normalizeDetail(String(item?.name ?? "").trim());
-          const type = MEDICINE_TYPES.includes(item?.type as NonNullable<MedicationRow["medicineType"]>)
+          const type = MEDICINE_TYPES.includes(
+            item?.type as NonNullable<MedicationRow["medicineType"]>,
+          )
             ? (item.type as NonNullable<MedicationRow["medicineType"]>)
             : "TAB";
           return {
@@ -611,7 +1016,9 @@ function ReferralsPage() {
       const normalized = (Array.isArray(parsed) ? parsed : [])
         .map((item) => ({
           id: String(item?.id ?? createId()),
-          type: MEDICINE_TYPES.includes(item?.type as any) ? (item.type as MedicationRow["medicineType"]) : "TAB",
+          type: MEDICINE_TYPES.includes(item?.type as NonNullable<MedicationRow["medicineType"]>)
+            ? (item.type as MedicationRow["medicineType"])
+            : "TAB",
           name: normalizeDetail(String(item?.name ?? "").trim()),
           suggestedDose: normalizeDetail(String(item?.suggestedDose ?? "").trim()),
         }))
@@ -651,7 +1058,10 @@ function ReferralsPage() {
       const nextMedication = prev.medication.filter((item) => item.id !== id);
       return {
         ...prev,
-        medication: nextMedication.length > 0 ? nextMedication : [{ ...EMPTY_MEDICATION_ROW, id: createId() }],
+        medication:
+          nextMedication.length > 0
+            ? nextMedication
+            : [{ ...EMPTY_MEDICATION_ROW, id: createId() }],
       };
     });
   };
@@ -670,9 +1080,19 @@ function ReferralsPage() {
         medication:
           index >= 0
             ? prev.medication.map((row, rowIndex) =>
-                rowIndex === targetIndex ? { ...row, medicineName: name, medicineType: newMedicineType } : row,
+                rowIndex === targetIndex
+                  ? { ...row, medicineName: name, medicineType: newMedicineType }
+                  : row,
               )
-            : [...prev.medication, { ...EMPTY_MEDICATION_ROW, id: createId(), medicineName: name, medicineType: newMedicineType }],
+            : [
+                ...prev.medication,
+                {
+                  ...EMPTY_MEDICATION_ROW,
+                  id: createId(),
+                  medicineName: name,
+                  medicineType: newMedicineType,
+                },
+              ],
       };
     });
 
@@ -698,8 +1118,13 @@ function ReferralsPage() {
       try {
         const raw = window.localStorage.getItem(`${PATIENT_MEDICINE_LIBRARY_KEY_BASE}${patientId}`);
         const parsed = raw ? (JSON.parse(raw) as MedicineLibraryItem[]) : [];
-        const nextP = (Array.isArray(parsed) ? parsed : []).filter((it) => it.id !== id && `${it.type}:${it.name}` !== id);
-        window.localStorage.setItem(`${PATIENT_MEDICINE_LIBRARY_KEY_BASE}${patientId}`, JSON.stringify(nextP));
+        const nextP = (Array.isArray(parsed) ? parsed : []).filter(
+          (it) => it.id !== id && `${it.type}:${it.name}` !== id,
+        );
+        window.localStorage.setItem(
+          `${PATIENT_MEDICINE_LIBRARY_KEY_BASE}${patientId}`,
+          JSON.stringify(nextP),
+        );
         setPatientMedicineLibrary(nextP);
       } catch {
         // ignore
@@ -718,10 +1143,12 @@ function ReferralsPage() {
         suggestedDose: item.suggestedDose,
       }));
 
-    const unique = Array.from(new Map(fromLibrary.map((item) => [`${item.type}:${item.name}`, item])).values());
+    const unique = Array.from(
+      new Map(fromLibrary.map((item) => [`${item.type}:${item.name}`, item])).values(),
+    );
     unique.sort((a, b) => String(a.name).localeCompare(String(b.name)));
     return unique;
-  }, [medicineLibrary, draft.medication]);
+  }, [medicineLibrary]);
 
   const updateMedication = (id: string, patch: Partial<MedicationRow>) => {
     setDraft((prev) => ({
@@ -740,7 +1167,10 @@ function ReferralsPage() {
   const persistPatientMedicineLibrary = (nextLibrary: MedicineLibraryItem[]) => {
     setPatientMedicineLibrary(nextLibrary);
     if (typeof window !== "undefined" && patientId) {
-      window.localStorage.setItem(`${PATIENT_MEDICINE_LIBRARY_KEY_BASE}${patientId}`, JSON.stringify(nextLibrary));
+      window.localStorage.setItem(
+        `${PATIENT_MEDICINE_LIBRARY_KEY_BASE}${patientId}`,
+        JSON.stringify(nextLibrary),
+      );
     }
   };
 
@@ -754,23 +1184,32 @@ function ReferralsPage() {
     const medicineType = row.medicineType ?? "TAB";
     const suggestedDose = normalizeDetail((row.dose || "").trim());
     const existingIndex = medicineLibrary.findIndex(
-      (item) => item.type === medicineType && item.name.trim().toLowerCase() === medicineName.toLowerCase(),
+      (item) =>
+        item.type === medicineType && item.name.trim().toLowerCase() === medicineName.toLowerCase(),
     );
 
     if (existingIndex >= 0) {
       const updated = [...medicineLibrary];
-      if (suggestedDose && !hasText(updated[existingIndex].suggestedDose || "")) {
-        updated[existingIndex] = { ...updated[existingIndex], suggestedDose };
+      const existingEntry = updated[existingIndex];
+      if (!existingEntry) return;
+      if (suggestedDose && !hasText(existingEntry.suggestedDose || "")) {
+        updated[existingIndex] = { ...existingEntry, suggestedDose };
         persistMedicineLibrary(updated);
       }
+      const updatedEntry = updated[existingIndex];
       // also persist to patient library if present
-      if (patientId) {
+      if (patientId && updatedEntry) {
         try {
-          const raw = window.localStorage.getItem(`${PATIENT_MEDICINE_LIBRARY_KEY_BASE}${patientId}`);
+          const raw = window.localStorage.getItem(
+            `${PATIENT_MEDICINE_LIBRARY_KEY_BASE}${patientId}`,
+          );
           const parsed = raw ? (JSON.parse(raw) as MedicineLibraryItem[]) : [];
           const pNext = Array.from(
             new Map(
-              [...(Array.isArray(parsed) ? parsed : []), updated[existingIndex]].map((it) => [`${it.type}:${it.name}`, it]),
+              [...(Array.isArray(parsed) ? parsed : []), updatedEntry].map((it) => [
+                `${it.type}:${it.name}`,
+                it,
+              ]),
             ).values(),
           );
           persistPatientMedicineLibrary(pNext);
@@ -791,13 +1230,16 @@ function ReferralsPage() {
       // Also add to patient-specific library if a patient is selected
       if (patientId) {
         try {
-          const raw = window.localStorage.getItem(`${PATIENT_MEDICINE_LIBRARY_KEY_BASE}${patientId}`);
+          const raw = window.localStorage.getItem(
+            `${PATIENT_MEDICINE_LIBRARY_KEY_BASE}${patientId}`,
+          );
           const parsed = raw ? (JSON.parse(raw) as MedicineLibraryItem[]) : [];
           const nextP = Array.from(
             new Map(
-              [...(Array.isArray(parsed) ? parsed : []), { id: createId(), type: medicineType, name: medicineName, suggestedDose }].map(
-                (it) => [`${it.type}:${it.name}`, it],
-              ),
+              [
+                ...(Array.isArray(parsed) ? parsed : []),
+                { id: createId(), type: medicineType, name: medicineName, suggestedDose },
+              ].map((it) => [`${it.type}:${it.name}`, it]),
             ).values(),
           );
           persistPatientMedicineLibrary(nextP);
@@ -815,7 +1257,9 @@ function ReferralsPage() {
       };
     });
     setMedicineSectionRefreshKey((previous) => previous + 1);
-    setSavedMedicationIds((previous) => (previous.includes(row.id) ? previous : [...previous, row.id]));
+    setSavedMedicationIds((previous) =>
+      previous.includes(row.id) ? previous : [...previous, row.id],
+    );
 
     toast.success("Medication entry saved and section refreshed.");
   };
@@ -827,7 +1271,13 @@ function ReferralsPage() {
       return;
     }
 
-    const summaryId = nextSummaryId(draft.summaryMode);
+    const summaryId =
+      activeSummaryId ||
+      nextSummaryId(
+        draft.summaryMode,
+        referralSummaryRows.map((row) => row.summary_id),
+        { persist: false },
+      );
     const html = createReferralHtml({
       patientName: selectedPatient.full_name,
       patientRegistrationId: selectedPatient.uhid,
@@ -894,25 +1344,197 @@ function ReferralsPage() {
     }, 250);
   };
 
+  const saveSummaryMutation = useMutation({
+    mutationFn: async (status: DischargeSummaryQueueItem["status"]) => {
+      if (!patientId || !selectedPatient) {
+        throw new Error("Select a patient before saving the summary");
+      }
+      const dbStatus: "draft" | "ready" = status === "draft" ? "draft" : "ready";
+      let resolvedSummaryId = activeSummaryId?.trim() || draft.activeSummaryId?.trim() || "";
+      if (!resolvedSummaryId) {
+        const knownSummaryIds = new Set<string>(referralSummaryRows.map((row) => row.summary_id));
+        const { data: existingIdRows } = await supabase
+          .from("referral_summaries")
+          .select("summary_id");
+        if (Array.isArray(existingIdRows)) {
+          for (const row of existingIdRows as Array<{ summary_id?: unknown }>) {
+            const existingId = typeof row?.summary_id === "string" ? row.summary_id.trim() : "";
+            if (existingId) knownSummaryIds.add(existingId);
+          }
+        }
+        resolvedSummaryId = nextSummaryId(draft.summaryMode, knownSummaryIds);
+      }
+      const summaryId = resolvedSummaryId;
+      const nowIso = new Date().toISOString();
+      const snapshot = normalizeReferralDraft(draft, {
+        patientId: selectedPatient.id,
+        activeSummaryId: summaryId,
+        updatedAt: nowIso,
+      });
+
+      const { data: authData } = await supabase.auth.getUser();
+      const createdBy = authData.user?.id ?? null;
+
+      const { data: savedRow, error } = await supabase
+        .from("referral_summaries")
+        .upsert(
+          {
+            summary_id: summaryId,
+            patient_id: selectedPatient.id,
+            patient_name: toUpper(selectedPatient.full_name),
+            summary_mode: draft.summaryMode,
+            status: dbStatus,
+            draft_snapshot: snapshot as unknown as Json,
+            ...(createdBy ? { created_by: createdBy } : {}),
+          },
+          { onConflict: "summary_id" },
+        )
+        .select()
+        .single();
+
+      if (error) throw error;
+      if (!savedRow) throw new Error("Summary could not be saved");
+
+      await recordAudit({
+        action: dbStatus === "draft" ? "referral_summary.draft_saved" : "referral_summary.saved",
+        entity: "referral_summaries",
+        entityId: savedRow.id,
+        metadata: {
+          summary_id: savedRow.summary_id,
+          patient_id: selectedPatient.id,
+          summary_mode: draft.summaryMode,
+          status: dbStatus,
+        },
+      });
+
+      return { savedRow, dbStatus, snapshot };
+    },
+    onSuccess: async ({ savedRow, dbStatus, snapshot }) => {
+      const persistedSnapshot = normalizeReferralDraft(snapshot, {
+        patientId: selectedPatient?.id ?? patientId,
+        activeSummaryId: savedRow.summary_id,
+        updatedAt: snapshot.updatedAt,
+      });
+      setActiveSummaryId(savedRow.summary_id);
+      loadDraft(persistedSnapshot, selectedPatient?.id ?? patientId);
+
+      if (typeof window !== "undefined" && window.localStorage) {
+        try {
+          const item = buildSummaryQueueItem({
+            patientId: savedRow.patient_id ?? selectedPatient?.id ?? "",
+            patientName: savedRow.patient_name,
+            summaryMode:
+              savedRow.summary_mode === "referral_summary"
+                ? "referral_summary"
+                : "discharge_summary",
+            status: dbStatus,
+            draft: snapshot,
+            summaryId: savedRow.summary_id,
+          });
+          const existing = readSummaryQueue().filter(
+            (entry) => entry.summaryId !== savedRow.summary_id,
+          );
+          window.localStorage.setItem(
+            DISCHARGE_SUMMARY_QUEUE_KEY,
+            JSON.stringify([item, ...existing].slice(0, 100)),
+          );
+        } catch {
+          // Ignore localStorage failures when DB persistence succeeded.
+        }
+      }
+
+      await queryClient.invalidateQueries({ queryKey: referralSummariesQuery().queryKey });
+      toast.success(dbStatus === "draft" ? "Summary saved as draft" : "Summary saved");
+    },
+    onError: (err: unknown) => {
+      toast.error(err instanceof Error ? err.message : "Summary could not be saved");
+    },
+  });
+
   const saveSummaryToQueue = (status: DischargeSummaryQueueItem["status"]) => {
-    if (!selectedPatient) {
+    if (!patientId || !selectedPatient) {
       toast.error("Select a patient before saving the summary");
       return;
     }
-    const item = buildSummaryQueueItem({
-      patientId: selectedPatient.id,
-      patientName: selectedPatient.full_name,
-      summaryMode: draft.summaryMode,
-      status,
-      draft,
+    saveSummaryMutation.mutate(status);
+  };
+
+  const handleManualPatientChange = (nextPatientId: string) => {
+    setActiveSummaryId(null);
+    hydratedDbPatientRef.current = "";
+    setPatientId(nextPatientId);
+  };
+
+  const handleNewSummary = () => {
+    setActiveSummaryId(null);
+    setTemplateId("");
+    const fresh = createEmptyDraft();
+    loadDraft(fresh, patientId);
+    toast.success("Started a new summary draft");
+  };
+
+  const savedSummaries = useMemo<SavedSummaryEntry[]>(() => {
+    const bySummaryId = new Map<string, SavedSummaryEntry>();
+
+    for (const row of referralSummaries.data ?? []) {
+      bySummaryId.set(row.summary_id, {
+        id: row.id,
+        summary_id: row.summary_id,
+        patient_id: row.patient_id,
+        patient_name: toUpper(row.patient_name),
+        summary_mode:
+          row.summary_mode === "referral_summary" ? "referral_summary" : "discharge_summary",
+        status: normalizeSummaryStatus(row.status),
+        draft_snapshot:
+          row.draft_snapshot && typeof row.draft_snapshot === "object"
+            ? (row.draft_snapshot as Record<string, unknown>)
+            : {},
+        updated_at: row.updated_at,
+        source: "db",
+      });
+    }
+
+    for (const item of readSummaryQueue()) {
+      if (!item.summaryId || bySummaryId.has(item.summaryId)) continue;
+      bySummaryId.set(item.summaryId, {
+        id: item.id,
+        summary_id: item.summaryId,
+        patient_id: item.patientId || null,
+        patient_name: toUpper(item.patientName),
+        summary_mode:
+          item.summaryMode === "referral_summary" ? "referral_summary" : "discharge_summary",
+        status: normalizeSummaryStatus(item.status),
+        draft_snapshot:
+          item.draftSnapshot && typeof item.draftSnapshot === "object"
+            ? (item.draftSnapshot as Record<string, unknown>)
+            : {},
+        updated_at: item.preparedAt,
+        source: "local",
+      });
+    }
+
+    return Array.from(bySummaryId.values())
+      .filter((entry) => summaryFilter === "all" || !patientId || entry.patient_id === patientId)
+      .sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
+  }, [patientId, referralSummaries.data, summaryFilter]);
+
+  const handleLoadSavedSummary = (entry: SavedSummaryEntry) => {
+    const targetPatientId = entry.patient_id ?? "";
+    const normalized = normalizeReferralDraft(entry.draft_snapshot, {
+      patientId: targetPatientId,
+      summaryMode: entry.summary_mode,
+      activeSummaryId: entry.summary_id,
+      updatedAt: entry.updated_at,
     });
-    try {
-      const existing = JSON.parse(window.localStorage.getItem(DISCHARGE_SUMMARY_QUEUE_KEY) || "[]") as DischargeSummaryQueueItem[];
-      const next = [item, ...(Array.isArray(existing) ? existing : [])].slice(0, 100);
-      window.localStorage.setItem(DISCHARGE_SUMMARY_QUEUE_KEY, JSON.stringify(next));
-      toast.success(status === "draft" ? "Summary saved as draft" : "Summary saved");
-    } catch {
-      toast.error("Summary could not be saved");
+    hydratedDbPatientRef.current = targetPatientId;
+    setActiveSummaryId(entry.summary_id);
+    setTemplateId(normalized.templateId || "");
+    loadDraft(normalized, targetPatientId);
+    setPatientId(targetPatientId);
+    if (!targetPatientId) {
+      toast.info(`Loaded summary ${entry.summary_id}. Select a patient before saving.`);
+    } else {
+      toast.success(`Loaded summary ${entry.summary_id}`);
     }
   };
 
@@ -970,39 +1592,72 @@ function ReferralsPage() {
 
     doc.setFont("helvetica", "bold");
     doc.setFontSize(15);
-    const summaryLabel = draft.summaryMode === "referral_summary" ? "REFERRAL SUMMARY" : "DISCHARGE SUMMARY";
-    const summaryId = nextSummaryId(draft.summaryMode);
+    const summaryLabel =
+      draft.summaryMode === "referral_summary" ? "REFERRAL SUMMARY" : "DISCHARGE SUMMARY";
+    const summaryId =
+      activeSummaryId ||
+      nextSummaryId(
+        draft.summaryMode,
+        referralSummaryRows.map((row) => row.summary_id),
+        { persist: false },
+      );
     doc.text(summaryLabel, pageWidth / 2, y, { align: "center" });
     y += 6;
     doc.setFont("helvetica", "normal");
     doc.setFontSize(9);
-    doc.text(`Generated: ${formatDateTimeDMY(new Date())}`, pageWidth - margin, y, { align: "right" });
+    doc.text(`Generated: ${formatDateTimeDMY(new Date())}`, pageWidth - margin, y, {
+      align: "right",
+    });
     y += 7;
 
-    writeBlock(draft.summaryMode === "referral_summary" ? "Referral ID" : "Discharge ID", summaryId);
+    writeBlock(
+      draft.summaryMode === "referral_summary" ? "Referral ID" : "Discharge ID",
+      summaryId,
+    );
     writeBlock("Patient Registration ID", selectedPatient.uhid);
     writeBlock("Patient Name", selectedPatient.full_name);
-    writeBlockIfValue("Age/Sex", `${selectedPatient.age ?? ""} / ${selectedPatient.gender ?? ""}`.replace(/^\s*\/\s*$/, ""));
+    writeBlockIfValue(
+      "Age/Sex",
+      `${selectedPatient.age ?? ""} / ${selectedPatient.gender ?? ""}`.replace(/^\s*\/\s*$/, ""),
+    );
     writeBlockIfValue("Admission Date", formatDateDMY(draft.admissionDate));
     writeBlockIfValue("Discharge Date", formatDateDMY(draft.dischargeDate));
-    const printableDoctors = draft.doctors.length > 0
-      ? draft.doctors
-      : [{ id: "fallback", name: draft.doctorName, degree: "", details: "" }];
+    const printableDoctors =
+      draft.doctors.length > 0
+        ? draft.doctors
+        : [{ id: "fallback", name: draft.doctorName, degree: "", details: "" }];
     printableDoctors.forEach((doctor, index) => {
-      writeInlineBlock(index === 0 ? "Treating Doctor" : "Co-surgeon", [doctor.name, doctor.degree].filter(hasText).join("\n"));
+      writeInlineBlock(
+        index === 0 ? "Treating Doctor" : "Co-surgeon",
+        [doctor.name, doctor.degree].filter(hasText).join("\n"),
+      );
     });
-    writeBlockIfValue(draft.summaryMode === "referral_summary" ? "Referral Summary" : "Discharge Summary", draft.referralSummary);
+    writeBlockIfValue(
+      draft.summaryMode === "referral_summary" ? "Referral Summary" : "Discharge Summary",
+      draft.referralSummary,
+    );
     writeBlockIfValue("Chief Complaints", joinNonEmpty(draft.chiefComplaints));
     writeBlockIfValue("Past Medical History", draft.patientHistory.toUpperCase());
     writeBlockIfValue("Allergies", draft.allergies.toUpperCase());
-    writeBlockIfValue("Discharge Diagnosis", String(draft.provisionalDiagnosisText ?? "").toUpperCase());
+    writeBlockIfValue(
+      "Discharge Diagnosis",
+      String(draft.provisionalDiagnosisText ?? "").toUpperCase(),
+    );
     writeBlockIfValue("Diagnosis", joinNonEmpty(draft.diagnosis));
-    if (draft.investigations.length > 0) writeBlock("Investigations", formatInvestigationsForDocument(draft.investigations));
-    if (draft.surgicalProcedures.length > 0) writeBlock("Surgical Procedure", formatSurgicalProceduresForDocument(draft.surgicalProcedures));
+    if (draft.investigations.length > 0)
+      writeBlock("Investigations", formatInvestigationsForDocument(draft.investigations));
+    if (draft.surgicalProcedures.length > 0)
+      writeBlock(
+        "Surgical Procedure",
+        formatSurgicalProceduresForDocument(draft.surgicalProcedures),
+      );
     writeBlockIfValue("Medical Management", joinNonEmpty(draft.treatmentGiven));
     writeBlockIfValue("Other Advice", draft.doctorNotes);
 
-    const followUpPrintLabel = formatFollowUpAfterLabel(draft.followUpDays, draft.customFollowUpDays);
+    const followUpPrintLabel = formatFollowUpAfterLabel(
+      draft.followUpDays,
+      draft.customFollowUpDays,
+    );
     if (followUpPrintLabel) writeBlock("Follow Ups After", followUpPrintLabel);
 
     const medicationText = [...draft.savedMedicationEntries, ...draft.medication]
@@ -1025,8 +1680,12 @@ function ReferralsPage() {
     writeBlockIfValue("Urgency", draft.urgency);
     writeBlockIfValue("Transfer Mode", draft.transferMode);
     if (draft.dischargedToHome) writeBlock("Discharge Status", "PATIENT DISCHARGED TO HOME");
-    writeBlockIfValue("Patient Condition During Discharge", draft.patientConditionDuringDischarge.toUpperCase());
-    if (draft.dischargedWithoutConsent) writeBlock("Discharge Status", "PATIENT DISCHARGED WITHOUT DOCTOR CONSENT");
+    writeBlockIfValue(
+      "Patient Condition During Discharge",
+      draft.patientConditionDuringDischarge.toUpperCase(),
+    );
+    if (draft.dischargedWithoutConsent)
+      writeBlock("Discharge Status", "PATIENT DISCHARGED WITHOUT DOCTOR CONSENT");
     writeBlockIfValue("Post Operative Precautionary Advice", joinNonEmpty(draft.dietAdvice));
     writeBlockIfValue("Do's", joinNonEmpty(draft.dos));
     writeBlockIfValue("Don'ts", joinNonEmpty(draft.donts));
@@ -1041,16 +1700,30 @@ function ReferralsPage() {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(9);
     doc.text("Doctor Signature", doctorFooterX - 8, doctorSignatureY);
-    doc.line(doctorFooterX - 8, doctorSignatureY + 4, doctorFooterX + signatureLineWidth, doctorSignatureY + 4);
+    doc.line(
+      doctorFooterX - 8,
+      doctorSignatureY + 4,
+      doctorFooterX + signatureLineWidth,
+      doctorSignatureY + 4,
+    );
     doc.text("Hospital Seal", hospitalFooterX + 14, footerY);
-    doc.line(hospitalFooterX + 12, footerY + 4, hospitalFooterX + signatureLineWidth + 12, footerY + 4);
+    doc.line(
+      hospitalFooterX + 12,
+      footerY + 4,
+      hospitalFooterX + signatureLineWidth + 12,
+      footerY + 4,
+    );
 
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8.5);
-    const doctorNameText = draft.doctors[0] ? doctorDisplayName(draft.doctors[0]) : draft.doctorName || "-";
+    const doctorNameText = draft.doctors[0]
+      ? doctorDisplayName(draft.doctors[0])
+      : draft.doctorName || "-";
     doc.text(doctorNameText, doctorFooterX - 8, doctorSignatureY + 9);
 
-    const fileSafeName = selectedPatient.full_name.replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "");
+    const fileSafeName = selectedPatient.full_name
+      .replace(/[^a-z0-9]+/gi, "_")
+      .replace(/^_+|_+$/g, "");
     doc.save(`referral-summary-${fileSafeName || "patient"}-${selectedPatient.uhid}.pdf`);
     toast.success("Referral PDF exported");
   };
@@ -1075,18 +1748,32 @@ function ReferralsPage() {
               placeholder="Search by UHID, name or mobile"
             />
           </div>
-          <Select value={patientId} onValueChange={setPatientId}>
+          <Select value={patientId} onValueChange={handleManualPatientChange}>
             <SelectTrigger>
               <SelectValue placeholder="Select patient to start draft" />
             </SelectTrigger>
             <SelectContent>
-              {(patients.data ?? []).slice().sort((a, b) => String(a.full_name).localeCompare(String(b.full_name))).map((p) => (
-                <SelectItem key={p.id} value={p.id}>
-                  {p.full_name} · {p.uhid} · {p.phone}
-                </SelectItem>
-              ))}
+              {selectablePatients
+                .slice()
+                .sort((a, b) => String(a.full_name).localeCompare(String(b.full_name)))
+                .map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.full_name} · {p.uhid} · {p.phone}
+                  </SelectItem>
+                ))}
             </SelectContent>
           </Select>
+          {activeSummaryId && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/40 px-3 py-2 text-xs">
+              <span>
+                Editing saved summary:{" "}
+                <span className="font-semibold text-foreground">{activeSummaryId}</span>
+              </span>
+              <Button type="button" variant="outline" size="sm" onClick={handleNewSummary}>
+                New Summary
+              </Button>
+            </div>
+          )}
         </div>
 
         <div className="space-y-2">
@@ -1096,15 +1783,19 @@ function ReferralsPage() {
               <SelectValue placeholder="Apply one-click template" />
             </SelectTrigger>
             <SelectContent>
-              {[...REFERRAL_TEMPLATES].slice().sort((a, b) => String(a.label).localeCompare(String(b.label))).map((template) => (
-                <SelectItem key={template.id} value={template.id}>
-                  {template.label}
-                </SelectItem>
-              ))}
+              {[...REFERRAL_TEMPLATES]
+                .slice()
+                .sort((a, b) => String(a.label).localeCompare(String(b.label)))
+                .map((template) => (
+                  <SelectItem key={template.id} value={template.id}>
+                    {template.label}
+                  </SelectItem>
+                ))}
             </SelectContent>
           </Select>
           <p className="text-xs text-muted-foreground">
-            Auto-saved every 4 seconds{lastSavedAt ? ` · last save ${formatDateTimeDMY(lastSavedAt)}` : ""}
+            Auto-saved every 4 seconds
+            {lastSavedAt ? ` · last save ${formatDateTimeDMY(lastSavedAt)}` : ""}
           </p>
         </div>
       </section>
@@ -1119,7 +1810,9 @@ function ReferralsPage() {
             <Label>Document Type (Referral/Discharge)</Label>
             <Select
               value={draft.summaryMode}
-              onValueChange={(value) => setDraft((prev) => ({ ...prev, summaryMode: value as SummaryMode }))}
+              onValueChange={(value) =>
+                setDraft((prev) => ({ ...prev, summaryMode: value as SummaryMode }))
+              }
             >
               <SelectTrigger>
                 <SelectValue />
@@ -1130,7 +1823,8 @@ function ReferralsPage() {
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">
-              Select DISCHARGE when patient is discharged; select REFERRAL only when patient is referred.
+              Select DISCHARGE when patient is discharged; select REFERRAL only when patient is
+              referred.
             </p>
           </div>
 
@@ -1140,6 +1834,8 @@ function ReferralsPage() {
             gender={selectedPatient?.gender || "-"}
             admissionDate={draft.admissionDate}
             dischargeDate={draft.dischargeDate}
+            ward={draft.ward ?? ""}
+            bedNumber={draft.bedNumber ?? ""}
             doctors={draft.doctors}
           />
 
@@ -1195,24 +1891,32 @@ function ReferralsPage() {
               <p className="text-sm font-medium">Past Medical History</p>
               <Dialog>
                 <DialogTrigger asChild>
-                  <Button type="button" variant="secondary" size="sm">Open History Dialog</Button>
+                  <Button type="button" variant="secondary" size="sm">
+                    Open History Dialog
+                  </Button>
                 </DialogTrigger>
                 <DialogContent>
                   <DialogHeader>
                     <DialogTitle>Past Medical History</DialogTitle>
-                    <DialogDescription>Enter patient past medical history details.</DialogDescription>
+                    <DialogDescription>
+                      Enter patient past medical history details.
+                    </DialogDescription>
                   </DialogHeader>
                   <Textarea
                     rows={8}
                     value={draft.patientHistory}
-                    onChange={(e) => setDraft((prev) => ({ ...prev, patientHistory: e.target.value }))}
+                    onChange={(e) =>
+                      setDraft((prev) => ({ ...prev, patientHistory: e.target.value }))
+                    }
                     className="uppercase"
                     placeholder="PAST MEDICAL HISTORY"
                   />
                 </DialogContent>
               </Dialog>
             </div>
-            <p className="text-xs uppercase text-muted-foreground">{draft.patientHistory || "No past medical history added yet."}</p>
+            <p className="text-xs uppercase text-muted-foreground">
+              {draft.patientHistory || "No past medical history added yet."}
+            </p>
           </div>
 
           <div className="space-y-2 rounded-2xl border border-border/70 p-3">
@@ -1255,7 +1959,6 @@ function ReferralsPage() {
             persistKey={TREATMENT_USER_LIBRARY_KEY}
             addLabel="Add"
           />
-
         </SectionCard>
 
         <SectionCard
@@ -1267,10 +1970,14 @@ function ReferralsPage() {
           <div className="space-y-3">
             <div className="space-y-2 rounded-2xl border border-border/70 p-3">
               <p className="text-sm font-medium">Medicine Listing</p>
-              <p className="text-xs text-muted-foreground">Save medicine once for future use, then pick it from dropdown.</p>
+              <p className="text-xs text-muted-foreground">
+                Save medicine once for future use, then pick it from dropdown.
+              </p>
               <Dialog open={isAddMedicineDialogOpen} onOpenChange={setIsAddMedicineDialogOpen}>
                 <DialogTrigger asChild>
-                  <Button type="button" variant="outline">Add New Medicine</Button>
+                  <Button type="button" variant="outline">
+                    Add New Medicine
+                  </Button>
                 </DialogTrigger>
                 <DialogContent className="sm:max-w-md">
                   <DialogHeader>
@@ -1284,17 +1991,22 @@ function ReferralsPage() {
                       <Label>Medicine Type</Label>
                       <Select
                         value={newMedicineType}
-                        onValueChange={(value) => setNewMedicineType(value as NonNullable<MedicationRow["medicineType"]>)}
+                        onValueChange={(value) =>
+                          setNewMedicineType(value as NonNullable<MedicationRow["medicineType"]>)
+                        }
                       >
                         <SelectTrigger>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                                  {[...MEDICINE_TYPES].slice().sort((a, b) => String(a).localeCompare(String(b))).map((type) => (
-                                    <SelectItem key={type} value={type}>
-                                      {type}
-                                    </SelectItem>
-                                  ))}
+                          {[...MEDICINE_TYPES]
+                            .slice()
+                            .sort((a, b) => String(a).localeCompare(String(b)))
+                            .map((type) => (
+                              <SelectItem key={type} value={type}>
+                                {type}
+                              </SelectItem>
+                            ))}
                         </SelectContent>
                       </Select>
                     </div>
@@ -1303,7 +2015,9 @@ function ReferralsPage() {
                       <Input
                         id="new-medicine-name"
                         value={newMedicineName}
-                        onChange={(e) => setNewMedicineName(String(e.target.value ?? "").toUpperCase())}
+                        onChange={(e) =>
+                          setNewMedicineName(String(e.target.value ?? "").toUpperCase())
+                        }
                         onKeyDown={(e) => {
                           if (e.key === "Enter") {
                             e.preventDefault();
@@ -1315,7 +2029,11 @@ function ReferralsPage() {
                     </div>
                   </div>
                   <DialogFooter>
-                    <Button type="button" variant="outline" onClick={() => setIsAddMedicineDialogOpen(false)}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setIsAddMedicineDialogOpen(false)}
+                    >
                       Cancel
                     </Button>
                     <Button type="button" onClick={handleSaveMedicineFromDialog}>
@@ -1324,7 +2042,6 @@ function ReferralsPage() {
                   </DialogFooter>
                 </DialogContent>
               </Dialog>
-
             </div>
 
             {draft.medication.map((row) => (
@@ -1358,24 +2075,32 @@ function ReferralsPage() {
                   <Select
                     value={row.medicineType ?? "TAB"}
                     onValueChange={(value) =>
-                      updateMedication(row.id, { medicineType: value as NonNullable<MedicationRow["medicineType"]> })
+                      updateMedication(row.id, {
+                        medicineType: value as NonNullable<MedicationRow["medicineType"]>,
+                      })
                     }
                   >
                     <SelectTrigger>
                       <SelectValue placeholder="Medicine Type" />
                     </SelectTrigger>
                     <SelectContent>
-                      {MEDICINE_TYPES.slice().sort((a, b) => String(a).localeCompare(String(b))).map((type) => (
-                        <SelectItem key={type} value={type}>
-                          {type}
-                        </SelectItem>
-                      ))}
+                      {MEDICINE_TYPES.slice()
+                        .sort((a, b) => String(a).localeCompare(String(b)))
+                        .map((type) => (
+                          <SelectItem key={type} value={type}>
+                            {type}
+                          </SelectItem>
+                        ))}
                     </SelectContent>
                   </Select>
                   <Input
                     placeholder="Medicine name"
                     value={row.medicineName}
-                    onChange={(e) => updateMedication(row.id, { medicineName: String(e.target.value ?? "").toUpperCase() })}
+                    onChange={(e) =>
+                      updateMedication(row.id, {
+                        medicineName: String(e.target.value ?? "").toUpperCase(),
+                      })
+                    }
                   />
                   <Input
                     type="number"
@@ -1384,7 +2109,9 @@ function ReferralsPage() {
                     placeholder="days"
                     value={row.durationDays || ""}
                     onFocus={(e) => e.currentTarget.select()}
-                    onChange={(e) => updateMedication(row.id, { durationDays: Number(e.target.value) || 0 })}
+                    onChange={(e) =>
+                      updateMedication(row.id, { durationDays: Number(e.target.value) || 0 })
+                    }
                   />
                   <Input
                     placeholder="Dose"
@@ -1441,7 +2168,6 @@ function ReferralsPage() {
                 </div>
               </article>
             ))}
-
           </div>
 
           <div className="space-y-2">
@@ -1455,18 +2181,32 @@ function ReferralsPage() {
                   .sort((a, b) => String(a.name).localeCompare(String(b.name)))
                   .map((item) => {
                     const prescribed = [...draft.savedMedicationEntries, ...draft.medication].some(
-                      (row) => hasText(row.medicineName) && row.medicineName.trim().toLowerCase() === item.name.trim().toLowerCase() && (row.medicineType ?? "TAB") === item.type,
+                      (row) =>
+                        hasText(row.medicineName) &&
+                        row.medicineName.trim().toLowerCase() === item.name.trim().toLowerCase() &&
+                        (row.medicineType ?? "TAB") === item.type,
                     );
                     return (
-                      <div key={item.id} className="flex items-center justify-between rounded-lg border border-border/50 p-2 text-xs">
-                        <span className="font-medium">{item.type} - {item.name}</span>
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between rounded-lg border border-border/50 p-2 text-xs"
+                      >
+                        <span className="font-medium">
+                          {item.type} - {item.name}
+                        </span>
                         <Button
                           type="button"
                           variant="secondary"
                           size="sm"
                           className="h-6 px-2 text-xs"
                           onClick={() => {
-                            const newRow = { ...EMPTY_MEDICATION_ROW, id: createId(), medicineName: item.name, medicineType: item.type, dose: item.suggestedDose };
+                            const newRow: MedicationRow = {
+                              ...EMPTY_MEDICATION_ROW,
+                              id: createId(),
+                              medicineName: item.name,
+                              medicineType: item.type ?? "TAB",
+                              dose: item.suggestedDose ?? "",
+                            };
                             setDraft((prev) => ({
                               ...prev,
                               medication: [...prev.medication, newRow],
@@ -1502,14 +2242,14 @@ function ReferralsPage() {
 
             <Dialog>
               <DialogTrigger asChild>
-                <Button type="button" variant="secondary">Open Discharge Dialog</Button>
+                <Button type="button" variant="secondary">
+                  Open Discharge Dialog
+                </Button>
               </DialogTrigger>
               <DialogContent>
                 <DialogHeader>
                   <DialogTitle>Patient Discharge Confirmation</DialogTitle>
-                  <DialogDescription>
-                    Tick to confirm the discharge status.
-                  </DialogDescription>
+                  <DialogDescription>Tick to confirm the discharge status.</DialogDescription>
                 </DialogHeader>
 
                 <div className="space-y-3">
@@ -1527,7 +2267,10 @@ function ReferralsPage() {
                     <Checkbox
                       checked={draft.dischargedWithoutConsent}
                       onCheckedChange={(checked) =>
-                        setDraft((prev) => ({ ...prev, dischargedWithoutConsent: Boolean(checked) }))
+                        setDraft((prev) => ({
+                          ...prev,
+                          dischargedWithoutConsent: Boolean(checked),
+                        }))
                       }
                     />
                     PATIENT DISCHARGED WITHOUT DOCTOR CONSENT
@@ -1536,19 +2279,25 @@ function ReferralsPage() {
 
                 <DialogFooter>
                   <DialogClose asChild>
-                    <Button type="button" variant="outline">Close</Button>
+                    <Button type="button" variant="outline">
+                      Close
+                    </Button>
                   </DialogClose>
                 </DialogFooter>
               </DialogContent>
             </Dialog>
 
             <div className="space-y-2 rounded-2xl border border-border/70 p-3">
-              <Label htmlFor="patientConditionDuringDischarge">Patient Condition During Discharge</Label>
+              <Label htmlFor="patientConditionDuringDischarge">
+                Patient Condition During Discharge
+              </Label>
               <Textarea
                 id="patientConditionDuringDischarge"
                 rows={8}
                 value={draft.patientConditionDuringDischarge}
-                onChange={(e) => setDraft((prev) => ({ ...prev, patientConditionDuringDischarge: e.target.value }))}
+                onChange={(e) =>
+                  setDraft((prev) => ({ ...prev, patientConditionDuringDischarge: e.target.value }))
+                }
                 className="uppercase"
                 placeholder="PATIENT CONDITION DURING DISCHARGE"
               />
@@ -1561,7 +2310,10 @@ function ReferralsPage() {
               <Select
                 value={String(draft.followUpDays)}
                 onValueChange={(value) =>
-                  setDraft((prev) => ({ ...prev, followUpDays: Number(value) as FollowUpPreset | 0 }))
+                  setDraft((prev) => ({
+                    ...prev,
+                    followUpDays: Number(value) as FollowUpPreset | 0,
+                  }))
                 }
               >
                 <SelectTrigger>
@@ -1585,7 +2337,10 @@ function ReferralsPage() {
                   min={1}
                   value={draft.customFollowUpDays || ""}
                   onChange={(e) =>
-                    setDraft((prev) => ({ ...prev, customFollowUpDays: Number(e.target.value) || 0 }))
+                    setDraft((prev) => ({
+                      ...prev,
+                      customFollowUpDays: Number(e.target.value) || 0,
+                    }))
                   }
                 />
               </div>
@@ -1643,12 +2398,16 @@ function ReferralsPage() {
               <Input
                 placeholder="Referred hospital"
                 value={draft.referredHospital}
-                onChange={(e) => setDraft((prev) => ({ ...prev, referredHospital: e.target.value }))}
+                onChange={(e) =>
+                  setDraft((prev) => ({ ...prev, referredHospital: e.target.value }))
+                }
               />
               <Input
                 placeholder="Department"
                 value={draft.referredDepartment}
-                onChange={(e) => setDraft((prev) => ({ ...prev, referredDepartment: e.target.value }))}
+                onChange={(e) =>
+                  setDraft((prev) => ({ ...prev, referredDepartment: e.target.value }))
+                }
               />
             </div>
 
@@ -1670,7 +2429,10 @@ function ReferralsPage() {
               <Select
                 value={draft.urgency}
                 onValueChange={(value) =>
-                  setDraft((prev) => ({ ...prev, urgency: value as "routine" | "priority" | "emergency" }))
+                  setDraft((prev) => ({
+                    ...prev,
+                    urgency: value as "routine" | "priority" | "emergency",
+                  }))
                 }
               >
                 <SelectTrigger>
@@ -1709,15 +2471,33 @@ function ReferralsPage() {
                 <AlertTriangle className="size-4 text-amber-500" /> Referral ready preview
               </p>
               <p>
-                {selectedPatient?.full_name || "Patient"} is referred to {draft.referredHospital || "_____"} ({draft.referredDepartment || "_____"})
-                {draft.referredDoctor ? ` under Dr. ${draft.referredDoctor}` : ""} as {draft.urgency} priority.
+                {selectedPatient?.full_name || "Patient"} is referred to{" "}
+                {draft.referredHospital || "_____"} ({draft.referredDepartment || "_____"})
+                {draft.referredDoctor ? ` under Dr. ${draft.referredDoctor}` : ""} as{" "}
+                {draft.urgency} priority.
               </p>
             </div>
 
             <div className="grid gap-2 sm:grid-cols-3">
-              <Button type="button" variant="outline" onClick={() => saveSummaryToQueue("draft")}>Save as draft</Button>
-              <Button type="button" onClick={printReferral}>Print</Button>
-              <Button type="button" variant="secondary" onClick={() => saveSummaryToQueue("saved")}>Save</Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saveSummaryMutation.isPending}
+                onClick={() => saveSummaryToQueue("draft")}
+              >
+                {saveSummaryMutation.isPending ? "Saving..." : "Save as draft"}
+              </Button>
+              <Button type="button" onClick={printReferral}>
+                Print
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={saveSummaryMutation.isPending}
+                onClick={() => saveSummaryToQueue("ready")}
+              >
+                {saveSummaryMutation.isPending ? "Saving..." : "Save"}
+              </Button>
             </div>
           </SectionCard>
         )}
@@ -1728,23 +2508,122 @@ function ReferralsPage() {
               <h2 className="flex items-center gap-2 font-display text-lg font-semibold">
                 <FileText className="size-4 text-primary" /> Discharge Summary
               </h2>
-              <p className="text-xs text-muted-foreground">Discharge summary is included in the clinical record.</p>
+              <p className="text-xs text-muted-foreground">
+                Discharge summary is included in the clinical record.
+              </p>
             </header>
             <div className="grid gap-2 sm:grid-cols-3">
-              <Button type="button" variant="outline" onClick={() => saveSummaryToQueue("draft")}>Save as draft</Button>
-              <Button type="button" onClick={printReferral}>Print</Button>
-              <Button type="button" variant="secondary" onClick={() => saveSummaryToQueue("saved")}>Save</Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saveSummaryMutation.isPending}
+                onClick={() => saveSummaryToQueue("draft")}
+              >
+                {saveSummaryMutation.isPending ? "Saving..." : "Save as draft"}
+              </Button>
+              <Button type="button" onClick={printReferral}>
+                Print
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={saveSummaryMutation.isPending}
+                onClick={() => saveSummaryToQueue("ready")}
+              >
+                {saveSummaryMutation.isPending ? "Saving..." : "Save"}
+              </Button>
             </div>
           </div>
         )}
+      </section>
 
+      <section className="neo mt-5 space-y-3 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-2 font-display text-lg font-semibold">
+              <FileText className="size-4 text-primary" /> Saved Discharge &amp; Referral Summaries
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Synced with the hospital database (`referral_summaries`) for cross-device access and
+              audit trails.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {patientId && (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={summaryFilter === "all" ? "default" : "outline"}
+                  onClick={() => setSummaryFilter("all")}
+                >
+                  All
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={summaryFilter === "patient" ? "default" : "outline"}
+                  onClick={() => setSummaryFilter("patient")}
+                >
+                  Selected Patient
+                </Button>
+              </>
+            )}
+            <Button type="button" size="sm" variant="secondary" onClick={handleNewSummary}>
+              New Summary
+            </Button>
+          </div>
+        </div>
+
+        {referralSummaries.isLoading ? (
+          <p className="text-xs text-muted-foreground">Loading saved summaries...</p>
+        ) : savedSummaries.length === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            No saved discharge or referral summaries yet. Select a patient and save a draft or ready
+            summary.
+          </p>
+        ) : (
+          <ul className="grid gap-2 md:grid-cols-2" aria-label="Saved summaries">
+            {savedSummaries.map((entry) => (
+              <li
+                key={entry.summary_id}
+                className="neo-inset flex flex-wrap items-center justify-between gap-3 rounded-2xl p-3 text-xs"
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-foreground">{entry.summary_id}</span>
+                    <Badge variant="outline">
+                      {entry.summary_mode === "referral_summary" ? "REFERRAL" : "DISCHARGE"}
+                    </Badge>
+                    <Badge variant={entry.status === "ready" ? "default" : "secondary"}>
+                      {entry.status === "ready" ? "Ready" : "Draft"}
+                    </Badge>
+                  </div>
+                  <p className="font-medium text-foreground">{entry.patient_name}</p>
+                  <p className="text-muted-foreground">
+                    Updated {formatDateTimeDMY(entry.updated_at)}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={activeSummaryId === entry.summary_id ? "default" : "secondary"}
+                  onClick={() => handleLoadSavedSummary(entry)}
+                >
+                  {activeSummaryId === entry.summary_id ? "Loaded" : "Load into Editor"}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <section className="neo mt-5 p-4 text-sm text-muted-foreground">
         <p className="font-medium text-foreground">Architecture readiness highlights</p>
         <p>
-          This module is split into reusable libraries, strongly typed draft models, and autosave hooks so AI suggestion services, version history,
-          digital signature, and print schema can be plugged in without redesigning this UI.
+          This module is split into reusable libraries, strongly typed draft models, and autosave
+          hooks so AI suggestion services, version history, digital signature, and print schema can
+          be plugged in without redesigning this UI.
         </p>
       </section>
     </div>
@@ -1853,7 +2732,9 @@ function SurgicalProcedureEditor({
     const procedure = toUpper(normalizeDetail(newProcedure.trim()));
     if (!procedure) return;
 
-    const alreadyExists = libraryItems.some((item) => item.toLowerCase() === procedure.toLowerCase());
+    const alreadyExists = libraryItems.some(
+      (item) => item.toLowerCase() === procedure.toLowerCase(),
+    );
     if (alreadyExists) {
       setSelectedProcedure(procedure);
       setNewProcedure("");
@@ -1886,11 +2767,14 @@ function SurgicalProcedureEditor({
             <SelectValue placeholder="Select procedure" />
           </SelectTrigger>
           <SelectContent>
-            {libraryItems.slice().sort((a, b) => a.localeCompare(b)).map((item) => (
-              <SelectItem key={item} value={item}>
-                {item}
-              </SelectItem>
-            ))}
+            {libraryItems
+              .slice()
+              .sort((a, b) => a.localeCompare(b))
+              .map((item) => (
+                <SelectItem key={item} value={item}>
+                  {item}
+                </SelectItem>
+              ))}
           </SelectContent>
         </Select>
       </div>
@@ -1903,7 +2787,9 @@ function SurgicalProcedureEditor({
           <DialogContent className="max-w-2xl">
             <DialogHeader>
               <DialogTitle>Add New Surgical Procedure</DialogTitle>
-              <DialogDescription>Enter the complete procedure name and save it for future referrals.</DialogDescription>
+              <DialogDescription>
+                Enter the complete procedure name and save it for future referrals.
+              </DialogDescription>
             </DialogHeader>
             <Textarea
               autoFocus
@@ -1913,8 +2799,18 @@ function SurgicalProcedureEditor({
               placeholder="ENTER SURGICAL PROCEDURE"
             />
             <DialogFooter>
-              <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
-              <Button type="button" onClick={() => { addNewProcedureToLibrary(); setIsAddProcedureDialogOpen(false); }}>
+              <DialogClose asChild>
+                <Button type="button" variant="outline">
+                  Cancel
+                </Button>
+              </DialogClose>
+              <Button
+                type="button"
+                onClick={() => {
+                  addNewProcedureToLibrary();
+                  setIsAddProcedureDialogOpen(false);
+                }}
+              >
                 Save Procedure
               </Button>
             </DialogFooter>
@@ -1938,7 +2834,12 @@ function SurgicalProcedureEditor({
                 <p className="font-medium text-foreground">{entry.procedure}</p>
                 <div className="flex items-center gap-2">
                   {editingEntryId === entry.id ? (
-                    <Button type="button" size="sm" className="h-7 px-2 text-xs" onClick={saveEntryEdit}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="h-7 px-2 text-xs"
+                      onClick={saveEntryEdit}
+                    >
                       Save
                     </Button>
                   ) : (
@@ -1971,7 +2872,9 @@ function SurgicalProcedureEditor({
                   placeholder="Write unusual finding or surgeon note"
                 />
               ) : (
-                <p className="text-muted-foreground">{entry.finding.trim() || "No finding note added."}</p>
+                <p className="text-muted-foreground">
+                  {entry.finding.trim() || "No finding note added."}
+                </p>
               )}
             </div>
           ))
@@ -1998,7 +2901,9 @@ function InvestigationEditor({
   const [customParamName, setCustomParamName] = useState("");
   const [customParamUnit, setCustomParamUnit] = useState("");
   const [customParamRange, setCustomParamRange] = useState("");
-  const [customParameters, setCustomParameters] = useState<Array<{ name: string; unit: string; normalRange: string }>>([]);
+  const [customParameters, setCustomParameters] = useState<
+    Array<{ name: string; unit: string; normalRange: string }>
+  >([]);
 
   const labTestNames = useQuery({
     queryKey: ["lab-investigation-test-names"],
@@ -2011,9 +2916,8 @@ function InvestigationEditor({
         .limit(2000);
 
       if (error) throw error;
-      return (data ?? [])
-        .map((item) => item.test_name?.trim() ?? "")
-        .filter((name) => name.length > 0);
+      const rows = (data ?? []) as Array<{ test_name: string | null; category: string }>;
+      return rows.map((item) => item.test_name?.trim() ?? "").filter((name) => name.length > 0);
     },
   });
 
@@ -2034,8 +2938,8 @@ function InvestigationEditor({
               ? item.parameters.map((parameter, pIndex) => ({
                   id: parameter.id || `${item.id || "custom"}_${pIndex}`,
                   name: parameter.name || "Result",
-                  unit: parameter.unit,
-                  normalRange: parameter.normalRange,
+                  ...(parameter.unit ? { unit: parameter.unit } : {}),
+                  ...(parameter.normalRange ? { normalRange: parameter.normalRange } : {}),
                 }))
               : [],
           })),
@@ -2065,12 +2969,13 @@ function InvestigationEditor({
   }, [labLibrary, customLibrary]);
 
   useEffect(() => {
-    if (investigationLibrary.length === 0) {
+    const firstTest = investigationLibrary[0];
+    if (!firstTest) {
       setTestId("");
       return;
     }
     if (!investigationLibrary.some((item) => item.id === testId)) {
-      setTestId(investigationLibrary[0].id);
+      setTestId(firstTest.id);
     }
   }, [investigationLibrary, testId]);
 
@@ -2093,7 +2998,7 @@ function InvestigationEditor({
   }, [selectedTest]);
 
   const buildInvestigationRecord = (): InvestigationRecord | null => {
-    if (!selectedTest) return;
+    if (!selectedTest) return null;
     return {
       id: createId(),
       testId: selectedTest.id,
@@ -2139,7 +3044,10 @@ function InvestigationEditor({
   const addCustomParameter = () => {
     const name = customParamName.trim();
     if (!name) return;
-    setCustomParameters((prev) => [...prev, { name, unit: customParamUnit.trim(), normalRange: customParamRange.trim() }]);
+    setCustomParameters((prev) => [
+      ...prev,
+      { name, unit: customParamUnit.trim(), normalRange: customParamRange.trim() },
+    ]);
     setCustomParamName("");
     setCustomParamUnit("");
     setCustomParamRange("");
@@ -2156,7 +3064,9 @@ function InvestigationEditor({
       return;
     }
 
-    const existing = investigationLibrary.find((item) => item.name.trim().toLowerCase() === name.toLowerCase());
+    const existing = investigationLibrary.find(
+      (item) => item.name.trim().toLowerCase() === name.toLowerCase(),
+    );
     if (existing) {
       setTestId(existing.id);
       setIsCustomDialogOpen(false);
@@ -2172,8 +3082,8 @@ function InvestigationEditor({
           ? customParameters.map((parameter, index) => ({
               id: `${toInvestigationId("p", parameter.name)}_${index}`,
               name: parameter.name,
-              unit: parameter.unit || undefined,
-              normalRange: parameter.normalRange || undefined,
+              ...(parameter.unit ? { unit: parameter.unit } : {}),
+              ...(parameter.normalRange ? { normalRange: parameter.normalRange } : {}),
             }))
           : [{ id: "result", name: "Result" }],
     };
@@ -2226,7 +3136,8 @@ function InvestigationEditor({
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Library includes built-in tests, Bhagwati Pathology Nexus tests, and your saved custom tests.
+        Library includes built-in tests, Bhagwati Pathology Nexus tests, and your saved custom
+        tests.
       </p>
 
       <Button type="button" variant="outline" onClick={addAllReportsAttached}>
@@ -2282,7 +3193,10 @@ function InvestigationEditor({
               {customParameters.length > 0 && (
                 <div className="space-y-1 text-xs text-muted-foreground">
                   {customParameters.map((parameter, index) => (
-                    <div key={`${parameter.name}-${index}`} className="flex items-center justify-between gap-2 rounded bg-muted/40 px-2 py-1">
+                    <div
+                      key={`${parameter.name}-${index}`}
+                      className="flex items-center justify-between gap-2 rounded bg-muted/40 px-2 py-1"
+                    >
                       <span>
                         {parameter.name}
                         {parameter.unit ? ` · ${parameter.unit}` : ""}
@@ -2322,9 +3236,7 @@ function InvestigationEditor({
         <DialogContent className="max-h-[85vh] max-w-3xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Add Investigation</DialogTitle>
-            <DialogDescription>
-              Select a test and feed each parameter result.
-            </DialogDescription>
+            <DialogDescription>Select a test and feed each parameter result.</DialogDescription>
           </DialogHeader>
 
           <div className="space-y-3">
@@ -2346,7 +3258,9 @@ function InvestigationEditor({
 
             {queuedInvestigations.length > 0 && (
               <div className="space-y-2 rounded-xl border border-border/70 p-3">
-                <p className="text-xs font-medium text-muted-foreground">Queued tests ({queuedInvestigations.length})</p>
+                <p className="text-xs font-medium text-muted-foreground">
+                  Queued tests ({queuedInvestigations.length})
+                </p>
                 <div className="space-y-1 text-xs text-muted-foreground">
                   {queuedInvestigations.map((item) => (
                     <p key={item.id}>{item.testName}</p>
@@ -2416,7 +3330,9 @@ function InvestigationEditor({
                 </Button>
               </div>
               {investigation.testId === ALL_REPORTS_ATTACHED_TEST_ID ? (
-                <p className="mb-1 text-xs text-muted-foreground">This will print as: ALL REPORTS ATTACHED</p>
+                <p className="mb-1 text-xs text-muted-foreground">
+                  This will print as: ALL REPORTS ATTACHED
+                </p>
               ) : null}
               <div className="space-y-1 text-muted-foreground">
                 {investigation.parameters
@@ -2530,18 +3446,27 @@ function SmartMultiPicker({
           </SelectTrigger>
           <SelectContent>
             {mergedItems.map((item) => (
-              <SelectItem key={item} value={item}>{toUpper(item)}</SelectItem>
+              <SelectItem key={item} value={item}>
+                {toUpper(item)}
+              </SelectItem>
             ))}
           </SelectContent>
         </Select>
-        <Button type="button" variant="secondary" onClick={addSelectedItem} disabled={disabled || !selectedItem}>
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={addSelectedItem}
+          disabled={disabled || !selectedItem}
+        >
           Add
         </Button>
       </div>
       {addLabel && (
         <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
           <DialogTrigger asChild>
-            <Button type="button" variant="outline" disabled={disabled}>Add New {title}</Button>
+            <Button type="button" variant="outline" disabled={disabled}>
+              Add New {title}
+            </Button>
           </DialogTrigger>
           <DialogContent>
             <DialogHeader>
@@ -2556,8 +3481,19 @@ function SmartMultiPicker({
               placeholder={`ENTER ${title.toUpperCase()}`}
             />
             <DialogFooter>
-              <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
-              <Button type="button" onClick={() => { addCustomItem(); setIsAddDialogOpen(false); }} disabled={!customItem.trim()}>
+              <DialogClose asChild>
+                <Button type="button" variant="outline">
+                  Cancel
+                </Button>
+              </DialogClose>
+              <Button
+                type="button"
+                onClick={() => {
+                  addCustomItem();
+                  setIsAddDialogOpen(false);
+                }}
+                disabled={!customItem.trim()}
+              >
                 Save and Add
               </Button>
             </DialogFooter>
@@ -2567,7 +3503,12 @@ function SmartMultiPicker({
       {value.length > 0 && (
         <div className="flex flex-wrap gap-1">
           {value.map((item) => (
-            <Badge key={item} variant="outline" className={disabled ? "" : "cursor-pointer"} onClick={() => !disabled && toggle(item)}>
+            <Badge
+              key={item}
+              variant="outline"
+              className={disabled ? "" : "cursor-pointer"}
+              onClick={() => !disabled && toggle(item)}
+            >
               {item}
             </Badge>
           ))}
@@ -2600,6 +3541,8 @@ function PatientInfoBanner({
   gender,
   admissionDate,
   dischargeDate,
+  ward,
+  bedNumber,
   doctors,
 }: {
   name: string;
@@ -2607,20 +3550,47 @@ function PatientInfoBanner({
   gender: string;
   admissionDate: string;
   dischargeDate: string;
+  ward?: string;
+  bedNumber?: string;
   doctors: DoctorProfile[];
 }) {
+  const wardBedLabel = [ward?.trim(), bedNumber?.trim()].filter(Boolean).join(" · ");
   return (
     <div className="neo-inset rounded-2xl p-3 text-xs text-muted-foreground">
       <p className="mb-2 flex items-center gap-2 text-sm font-semibold text-foreground">
         <ShieldAlert className="size-4 text-primary" /> PATIENT DETAILS
       </p>
       <div className="grid gap-1 sm:grid-cols-2">
-        <p>PATIENT NAME: <span className="font-medium text-foreground">{name}</span></p>
-        <p>AGE/SEX: <span className="font-medium text-foreground">{age} / {gender}</span></p>
-        <p>ADMISSION DATE: <span className="font-medium text-foreground">{formatDateDMY(admissionDate) || "-"}</span></p>
-        <p>DISCHARGE DATE: <span className="font-medium text-foreground">{formatDateDMY(dischargeDate) || "-"}</span></p>
+        <p>
+          PATIENT NAME: <span className="font-medium text-foreground">{name}</span>
+        </p>
+        <p>
+          AGE/SEX:{" "}
+          <span className="font-medium text-foreground">
+            {age} / {gender}
+          </span>
+        </p>
+        <p>
+          ADMISSION DATE:{" "}
+          <span className="font-medium text-foreground">{formatDateDMY(admissionDate) || "-"}</span>
+        </p>
+        <p>
+          DISCHARGE DATE:{" "}
+          <span className="font-medium text-foreground">{formatDateDMY(dischargeDate) || "-"}</span>
+        </p>
+        {wardBedLabel ? (
+          <p>
+            WARD / BED:{" "}
+            <span className="font-medium text-foreground">{wardBedLabel.toUpperCase()}</span>
+          </p>
+        ) : null}
       </div>
-      <p className="mt-1">DOCTORS: <span className="font-medium text-foreground">{doctors.length > 0 ? doctors.map(doctorDisplayName).join("; ") : "-"}</span></p>
+      <p className="mt-1">
+        DOCTORS:{" "}
+        <span className="font-medium text-foreground">
+          {doctors.length > 0 ? doctors.map(doctorDisplayName).join("; ") : "-"}
+        </span>
+      </p>
     </div>
   );
 }
@@ -2641,13 +3611,15 @@ function DoctorPicker({
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
-      const parsed = JSON.parse(window.localStorage.getItem(DOCTOR_LIBRARY_KEY) || "null") as DoctorProfile[] | null;
+      const parsed = JSON.parse(window.localStorage.getItem(DOCTOR_LIBRARY_KEY) || "null") as
+        DoctorProfile[] | null;
       if (Array.isArray(parsed) && parsed.length > 0) {
         setDirectory(
           parsed
             .filter((doctor) => doctor?.id && doctor?.name)
             .map((doctor) =>
-              doctor.id === DEFAULT_DOCTOR_PROFILE.id || doctor.name.toUpperCase().includes("SUSHIL KR PANDEY")
+              doctor.id === DEFAULT_DOCTOR_PROFILE.id ||
+              doctor.name.toUpperCase().includes("SUSHIL KR PANDEY")
                 ? DEFAULT_DOCTOR_PROFILE
                 : doctor,
             ),
@@ -2674,7 +3646,10 @@ function DoctorPicker({
       toast.error("Enter the doctor's name");
       return;
     }
-    const nextDirectory = [nextDoctor, ...directory.filter((doctor) => doctorDisplayName(doctor) !== doctorDisplayName(nextDoctor))];
+    const nextDirectory = [
+      nextDoctor,
+      ...directory.filter((doctor) => doctorDisplayName(doctor) !== doctorDisplayName(nextDoctor)),
+    ];
     saveDirectory(nextDirectory);
     onChange([...value, nextDoctor]);
     setName("");
@@ -2696,16 +3671,45 @@ function DoctorPicker({
           <DialogContent>
             <DialogHeader>
               <DialogTitle>Add Doctor</DialogTitle>
-              <DialogDescription>Save the doctor in the directory and add them to this patient record.</DialogDescription>
+              <DialogDescription>
+                Save the doctor in the directory and add them to this patient record.
+              </DialogDescription>
             </DialogHeader>
             <div className="space-y-3">
-              <div className="space-y-1"><Label>Doctor name</Label><Input value={name} onChange={(event) => setName(event.target.value)} placeholder="DR FULL NAME" /></div>
-              <div className="space-y-1"><Label>Degree</Label><Input value={degree} onChange={(event) => setDegree(event.target.value)} placeholder="MBBS, MS, MD" /></div>
-              <div className="space-y-1"><Label>Role / speciality</Label><Input value={details} onChange={(event) => setDetails(event.target.value)} placeholder="CONSULTANT SURGEON" /></div>
+              <div className="space-y-1">
+                <Label>Doctor name</Label>
+                <Input
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="DR FULL NAME"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label>Degree</Label>
+                <Input
+                  value={degree}
+                  onChange={(event) => setDegree(event.target.value)}
+                  placeholder="MBBS, MS, MD"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label>Role / speciality</Label>
+                <Input
+                  value={details}
+                  onChange={(event) => setDetails(event.target.value)}
+                  placeholder="CONSULTANT SURGEON"
+                />
+              </div>
             </div>
             <DialogFooter>
-              <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
-              <Button type="button" onClick={addDoctor}>Save and add</Button>
+              <DialogClose asChild>
+                <Button type="button" variant="outline">
+                  Cancel
+                </Button>
+              </DialogClose>
+              <Button type="button" onClick={addDoctor}>
+                Save and add
+              </Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
@@ -2717,18 +3721,38 @@ function DoctorPicker({
           if (doctor && !value.some((item) => item.id === doctor.id)) onChange([...value, doctor]);
         }}
       >
-        <SelectTrigger><SelectValue placeholder="SELECT A SAVED DOCTOR / SURGEON" /></SelectTrigger>
+        <SelectTrigger>
+          <SelectValue placeholder="SELECT A SAVED DOCTOR / SURGEON" />
+        </SelectTrigger>
         <SelectContent>
-          {directory.slice().sort((a, b) => doctorDisplayName(a).localeCompare(doctorDisplayName(b))).map((doctor) => (
-            <SelectItem key={doctor.id} value={doctor.id}>{doctorDisplayName(doctor)}</SelectItem>
-          ))}
+          {directory
+            .slice()
+            .sort((a, b) => doctorDisplayName(a).localeCompare(doctorDisplayName(b)))
+            .map((doctor) => (
+              <SelectItem key={doctor.id} value={doctor.id}>
+                {doctorDisplayName(doctor)}
+              </SelectItem>
+            ))}
         </SelectContent>
       </Select>
       <div className="space-y-1">
         {value.map((doctor, index) => (
-          <div key={doctor.id} className="flex items-center justify-between gap-2 rounded-lg border border-border/70 px-3 py-2 text-sm">
-            <span><span className="font-medium">{index === 0 ? "Treating: " : "Co-surgeon: "}</span>{doctorDisplayName(doctor)}</span>
-            <Button type="button" variant="ghost" size="sm" onClick={() => onChange(value.filter((item) => item.id !== doctor.id))}>Remove</Button>
+          <div
+            key={doctor.id}
+            className="flex items-center justify-between gap-2 rounded-lg border border-border/70 px-3 py-2 text-sm"
+          >
+            <span>
+              <span className="font-medium">{index === 0 ? "Treating: " : "Co-surgeon: "}</span>
+              {doctorDisplayName(doctor)}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => onChange(value.filter((item) => item.id !== doctor.id))}
+            >
+              Remove
+            </Button>
           </div>
         ))}
       </div>

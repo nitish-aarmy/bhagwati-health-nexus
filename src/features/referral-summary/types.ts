@@ -61,6 +61,10 @@ export type ReferralDraft = {
   patientId: string;
   templateId: string;
   summaryMode: SummaryMode;
+  activeSummaryId?: string;
+  admissionId?: string;
+  ward?: string;
+  bedNumber?: string;
   admissionDate: string;
   dischargeDate: string;
   doctorName: string;
@@ -95,13 +99,24 @@ export type ReferralDraft = {
   updatedAt: string;
 };
 
+export type ReferralSearchParams = {
+  patientId?: string;
+  admissionId?: string;
+  mode?: SummaryMode;
+  admittedAt?: string;
+  dischargedAt?: string;
+  doctorName?: string;
+  ward?: string;
+  bedNumber?: string;
+};
+
 export type DischargeSummaryQueueItem = {
   id: string;
   patientId: string;
   patientName: string;
   summaryMode: SummaryMode;
   preparedAt: string;
-  status: "draft" | "saved";
+  status: "draft" | "saved" | "ready";
   summaryId: string;
   draftSnapshot?: Partial<ReferralDraft>;
 };
