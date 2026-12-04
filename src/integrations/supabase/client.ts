@@ -14,6 +14,7 @@ import {
   newPasswordProblems,
   verifyPassword,
 } from "@/lib/local-password";
+import { systemRxTemplateRows } from "@/lib/rx-templates";
 
 type AnyRecord = Record<string, unknown>;
 
@@ -69,6 +70,8 @@ type LocalDb = {
     pharmacy_dispenses: AnyRecord[];
     patient_consents: AnyRecord[];
     data_subject_requests: AnyRecord[];
+    rx_templates: AnyRecord[];
+    rx_favourite_medicines: AnyRecord[];
   };
 };
 
@@ -124,6 +127,30 @@ const pendingRequestKey = (row: AnyRecord) =>
     ? `${String(row["patient_id"])}\u0000${String(row["request_type"])}`
     : null;
 
+// RX-1: offline twin of the rx_templates / rx_favourite_medicines seeds and guards.
+function withSystemRxTemplates(rows: AnyRecord[]): AnyRecord[] {
+  const ids = new Set(rows.map((r) => String(r["id"])));
+  return [...rows, ...systemRxTemplateRows().filter((seed) => !ids.has(String(seed["id"])))];
+}
+
+function rxOwnerKey(row: AnyRecord): string {
+  return `${String(row["doctor_id"] ?? "")}\u0000${String(row["name"] ?? "")
+    .trim()
+    .toLowerCase()}`;
+}
+
+function rxFavouriteKey(row: AnyRecord): string {
+  return `${rxOwnerKey(row)}\u0000${String(row["dose"] ?? "")
+    .trim()
+    .toLowerCase()}`;
+}
+
+function assertNotSystemRxTemplate(table: string, row: AnyRecord): void {
+  if (table === "rx_templates" && row["scope"] === "system") {
+    throw new LocalConstraintError("System Rx templates are read-only", "42501");
+  }
+}
+
 // DPDP-1: twin of the patient_consents_guard trigger — consent rows are
 // evidence; the only change allowed is a one-way withdrawal.
 function assertLocalUpdateAllowed(table: string, row: AnyRecord, payload: AnyRecord): void {
@@ -148,6 +175,19 @@ function assertLocalConstraints(table: string, rows: AnyRecord[], written: AnyRe
   }
   if (table === "data_subject_requests") {
     assertUniqueActive(rows, written, pendingRequestKey, "data_subject_requests_one_pending");
+    return;
+  }
+  if (table === "rx_templates") {
+    assertUniqueActive(
+      rows.filter((r) => r["scope"] === "personal"),
+      written,
+      rxOwnerKey,
+      "rx_templates_personal_name_key",
+    );
+    return;
+  }
+  if (table === "rx_favourite_medicines") {
+    assertUniqueActive(rows, written, rxFavouriteKey, "rx_favourite_medicines_doctor_name_key");
     return;
   }
   if (table !== "ipd_admissions") return;
@@ -544,6 +584,8 @@ function seedDatabase(): LocalDb {
       pharmacy_dispenses: [],
       patient_consents: [],
       data_subject_requests: [],
+      rx_templates: systemRxTemplateRows(),
+      rx_favourite_medicines: [],
     },
   };
 }
@@ -617,6 +659,13 @@ function normalizeDb(raw: Partial<LocalDb>): LocalDb {
       patient_consents: Array.isArray(tables.patient_consents) ? tables.patient_consents : [],
       data_subject_requests: Array.isArray(tables.data_subject_requests)
         ? tables.data_subject_requests
+        : [],
+      // RX-1: offline twin of the SQL seed — add any missing system templates.
+      rx_templates: withSystemRxTemplates(
+        Array.isArray(tables.rx_templates) ? tables.rx_templates : [],
+      ),
+      rx_favourite_medicines: Array.isArray(tables.rx_favourite_medicines)
+        ? tables.rx_favourite_medicines
         : [],
     },
   };
@@ -1031,6 +1080,39 @@ function tableDefaults(table: string, row: AnyRecord, db: LocalDb): AnyRecord {
     };
   }
 
+  // RX-1: like the Postgres defaults + guard, owner = signed-in user.
+  if (table === "rx_templates") {
+    return {
+      id: definedRow["id"] ?? randomId(),
+      scope: "personal",
+      diagnosis: "",
+      medicines: [],
+      advice: "",
+      tests: [],
+      free_text: "",
+      created_at: now,
+      updated_at: now,
+      ...definedRow,
+      doctor_id:
+        definedRow["scope"] === "system"
+          ? null
+          : (db.session_user_id ?? definedRow["doctor_id"] ?? null),
+    };
+  }
+
+  if (table === "rx_favourite_medicines") {
+    return {
+      id: definedRow["id"] ?? randomId(),
+      dose: "",
+      frequency: "",
+      duration: "",
+      food: "",
+      created_at: now,
+      ...definedRow,
+      doctor_id: db.session_user_id ?? definedRow["doctor_id"] ?? null,
+    };
+  }
+
   if (table === "call_logs") {
     return {
       id: definedRow["id"] ?? randomId(),
@@ -1297,6 +1379,7 @@ class LocalQueryBuilder implements PromiseLike<QueryResult<unknown>> {
       const matches = this.filters.every((predicate) => predicate(row));
       if (!matches) continue;
       assertLocalUpdateAllowed(String(this.table), row, this.updatePayload);
+      assertNotSystemRxTemplate(String(this.table), row);
       for (const [key, value] of Object.entries(this.updatePayload)) {
         if (value !== undefined) {
           row[key] = value;
@@ -1343,6 +1426,7 @@ class LocalQueryBuilder implements PromiseLike<QueryResult<unknown>> {
     const removed: AnyRecord[] = [];
     for (const row of tableRows) {
       if (this.filters.every((predicate) => predicate(row))) {
+        assertNotSystemRxTemplate(String(this.table), row);
         removed.push(clone(row));
       } else {
         remaining.push(row);

@@ -959,6 +959,81 @@ export type Database = {
           },
         ];
       };
+      rx_templates: {
+        Row: {
+          advice: string;
+          created_at: string;
+          diagnosis: string;
+          doctor_id: string | null;
+          free_text: string;
+          id: string;
+          medicines: Json;
+          name: string;
+          scope: string;
+          tests: Json;
+          updated_at: string;
+        };
+        Insert: {
+          advice?: string;
+          created_at?: string;
+          diagnosis?: string;
+          doctor_id?: string | null;
+          free_text?: string;
+          id?: string;
+          medicines?: Json;
+          name: string;
+          scope?: string;
+          tests?: Json;
+          updated_at?: string;
+        };
+        Update: {
+          advice?: string;
+          created_at?: string;
+          diagnosis?: string;
+          doctor_id?: string | null;
+          free_text?: string;
+          id?: string;
+          medicines?: Json;
+          name?: string;
+          scope?: string;
+          tests?: Json;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      rx_favourite_medicines: {
+        Row: {
+          created_at: string;
+          doctor_id: string;
+          dose: string;
+          duration: string;
+          food: string;
+          frequency: string;
+          id: string;
+          name: string;
+        };
+        Insert: {
+          created_at?: string;
+          doctor_id?: string;
+          dose?: string;
+          duration?: string;
+          food?: string;
+          frequency?: string;
+          id?: string;
+          name: string;
+        };
+        Update: {
+          created_at?: string;
+          doctor_id?: string;
+          dose?: string;
+          duration?: string;
+          food?: string;
+          frequency?: string;
+          id?: string;
+          name?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: {
       [_ in never]: never;
