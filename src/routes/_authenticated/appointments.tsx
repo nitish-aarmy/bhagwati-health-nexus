@@ -30,7 +30,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { recordAudit } from "@/lib/audit";
+import { RxQuickPanel } from "@/features/rx-templates/RxQuickPanel";
+import { useCurrentUser } from "@/hooks/useAuth";
 import { DOCTORS, HOSPITAL_INFO, TEST_CATEGORIES } from "@/lib/data";
+import {
+  draftFromSaved,
+  emptyDraft,
+  formatPrescriptionText,
+  type RxDraft,
+} from "@/lib/rx-templates";
 import { appointmentsQuery, patientsQuery } from "@/lib/queries";
 import { guardModuleAccess } from "@/lib/route-guards";
 
@@ -132,8 +140,11 @@ function AppointmentsPage() {
 
   // Doctor OPD Consultation modal state (US-101)
   const [activeConsultation, setActiveConsultation] = useState<AppointmentWithPatient | null>(null);
-  const [diagnosis, setDiagnosis] = useState("");
-  const [prescription, setPrescription] = useState("");
+  // RX-1: structured Rx (diagnosis, medicine rows, advice, tests, optional free text).
+  const [rxDraft, setRxDraft] = useState<RxDraft>(emptyDraft());
+  const diagnosis = rxDraft.diagnosis;
+  const prescription = formatPrescriptionText(rxDraft);
+  const { roles } = useCurrentUser();
   const [clinicalNotes, setClinicalNotes] = useState("");
   const [recommendedLabId, setRecommendedLabId] = useState<string>("none");
 
@@ -261,8 +272,7 @@ function AppointmentsPage() {
 
   function openConsultationModal(appointment: AppointmentWithPatient) {
     setActiveConsultation(appointment);
-    setDiagnosis(appointment.diagnosis ?? "");
-    setPrescription(appointment.prescription ?? "");
+    setRxDraft(draftFromSaved(appointment.diagnosis, appointment.prescription));
     setClinicalNotes(appointment.notes ?? "");
     setRecommendedLabId("none");
   }
@@ -453,7 +463,7 @@ function AppointmentsPage() {
           if (!isOpen) setActiveConsultation(null);
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+        <DialogContent className="flex max-h-[94vh] flex-col gap-3 overflow-hidden sm:max-w-4xl">
           <DialogHeader>
             <DialogTitle>
               OPD Consultation & Prescription — {activeConsultation?.patients?.full_name}
@@ -465,22 +475,23 @@ function AppointmentsPage() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4">
+          <div className="-mx-1 min-h-0 flex-1 space-y-4 overflow-y-auto px-1">
             {activeConsultation?.reason && (
               <div className="rounded-xl bg-muted/40 p-3 text-xs">
                 <span className="font-semibold">Chief Complaint:</span> {activeConsultation.reason}
               </div>
             )}
 
-            <div className="space-y-2">
-              <Label htmlFor="opd-diagnosis">Clinical Diagnosis</Label>
-              <Input
-                id="opd-diagnosis"
-                value={diagnosis}
-                onChange={(e) => setDiagnosis(e.target.value)}
-                placeholder="e.g. Acute Viral Fever / Acid Peptic Disease / Hypertension"
+            {activeConsultation && (
+              <RxQuickPanel
+                draft={rxDraft}
+                onChange={setRxDraft}
+                roles={roles}
+                appointments={data ?? []}
+                patientId={activeConsultation.patient_id}
+                appointmentId={activeConsultation.id}
               />
-            </div>
+            )}
 
             <div className="space-y-2">
               <Label htmlFor="opd-vitals">Vitals & Examination Notes (BP, Pulse, SpO2, Temp)</Label>
@@ -490,21 +501,6 @@ function AppointmentsPage() {
                 value={clinicalNotes}
                 onChange={(e) => setClinicalNotes(e.target.value)}
                 placeholder="BP: 120/80 mmHg · Pulse: 78/min · SpO2: 98% · Temp: 99.4°F"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="opd-prescription">
-                ℞ Prescription (Medicines, Dosage & Duration)
-              </Label>
-              <Textarea
-                id="opd-prescription"
-                rows={5}
-                value={prescription}
-                onChange={(e) => setPrescription(e.target.value)}
-                placeholder={
-                  "1. TAB PARACETAMOL 650MG — 1-1-1 AFTER MEAL × 5 DAYS\n2. CAP PANTOPRAZOLE 40MG — 1-0-0 EMPTY STOMACH × 7 DAYS\n3. Plenty of oral fluids & rest"
-                }
               />
             </div>
 
