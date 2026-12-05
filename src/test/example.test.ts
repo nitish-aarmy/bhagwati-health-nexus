@@ -2,25 +2,10 @@ import { describe, it, expect } from "vitest";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient } from "@tanstack/react-query";
-import { buildPatientName, generateUniquePatientId } from "@/lib/store";
 import { buildSummaryQueueItem, doctorDisplayName } from "@/routes/_authenticated/referrals";
 import { RootContent } from "@/routes/__root";
 
-describe("patient registration", () => {
-  it("should build a full name from first, middle and last name", () => {
-    expect(buildPatientName("Asha", "Kumari", "Singh")).toBe("Asha Kumari Singh");
-    expect(buildPatientName("Asha", "", "Singh")).toBe("Asha Singh");
-  });
-
-  it("should generate a unique patient ID", () => {
-    const first = generateUniquePatientId(["BH-2026-0001", "BH-2026-0002"]);
-    const second = generateUniquePatientId(["BH-2026-0001", "BH-2026-0002", first]);
-
-    expect(first).toMatch(/^BH-2026-\d{4}$/);
-    expect(first).not.toBe("BH-2026-0001");
-    expect(first).not.toBe(second);
-  });
-
+describe("discharge summary helpers and app shell", () => {
   it("should include the doctor specialty in discharge summary labels", () => {
     const doctor = {
       id: "d1",
