@@ -27,7 +27,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
+import { appointmentsTable } from "@/domains/clinical/api/tables";
+import { labOrdersTable } from "@/domains/lab/api/tables";
 import type { Tables } from "@/integrations/supabase/types";
 import { recordAudit } from "@/lib/audit";
 import { RxQuickPanel } from "@/features/rx-templates/RxQuickPanel";
@@ -159,8 +160,7 @@ function AppointmentsPage() {
       const todayCount = (data ?? []).filter(
         (a) => new Date(a.scheduled_at).toDateString() === new Date(scheduled).toDateString(),
       ).length;
-      const { data: inserted, error } = await supabase
-        .from("appointments")
+      const { data: inserted, error } = await appointmentsTable()
         .insert({
           patient_id: patientId,
           scheduled_at: new Date(scheduled).toISOString(),
@@ -190,8 +190,7 @@ function AppointmentsPage() {
 
   const updateStatus = useMutation({
     mutationFn: async ({ id, status }: { id: string; status: string }) => {
-      const { error } = await supabase
-        .from("appointments")
+      const { error } = await appointmentsTable()
         .update({ status: status as (typeof STATUSES)[number] })
         .eq("id", id);
       if (error) throw error;
@@ -210,8 +209,7 @@ function AppointmentsPage() {
     mutationFn: async () => {
       if (!activeConsultation) throw new Error("No active appointment selected");
 
-      const { error } = await supabase
-        .from("appointments")
+      const { error } = await appointmentsTable()
         .update({
           diagnosis: diagnosis.trim() || null,
           prescription: prescription.trim() || null,
@@ -227,7 +225,7 @@ function AppointmentsPage() {
         if (tpl) {
           orderedLabName = tpl.name;
           const barcode = `BH${Date.now().toString().slice(-9)}`;
-          await supabase.from("lab_orders").insert({
+          await labOrdersTable().insert({
             patient_id: activeConsultation.patient_id,
             appointment_id: activeConsultation.id,
             test_name: tpl.name,

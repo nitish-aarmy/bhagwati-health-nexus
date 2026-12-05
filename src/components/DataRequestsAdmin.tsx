@@ -7,7 +7,7 @@ import { EmptyState } from "@/components/StatCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { supabase } from "@/integrations/supabase/client";
+import { patientsTable } from "@/domains/patient/api/tables";
 import { listDataRequests, resolveDataRequest, type DataRequestRow } from "@/lib/dpdp";
 
 /** DPDP-1: admin queue for patient export / erasure / correction requests. */
@@ -20,10 +20,7 @@ export function DataRequestsAdmin() {
       const ids = [...new Set(rows.map((r) => r.patient_id))];
       const names = new Map<string, string>();
       if (ids.length > 0) {
-        const { data } = await supabase
-          .from("patients")
-          .select("id, full_name, uhid")
-          .in("id", ids);
+        const { data } = await patientsTable().select("id, full_name, uhid").in("id", ids);
         for (const p of (data ?? []) as { id: string; full_name: string; uhid: string }[]) {
           names.set(p.id, `${p.full_name} · ${p.uhid}`);
         }

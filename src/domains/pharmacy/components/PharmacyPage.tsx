@@ -39,7 +39,8 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
+import { pharmacyInventoryTable } from "@/domains/pharmacy/api/tables";
+import { authApi } from "@/domains/identity/api/session";
 import { recordAudit } from "@/lib/audit";
 import { printChitraInvoiceReceipt } from "@/lib/print-documents";
 import {
@@ -359,8 +360,7 @@ export function PharmacyPage() {
       }
 
       if (editingBatch) {
-        const { data, error } = await supabase
-          .from("pharmacy_inventory")
+        const { data, error } = await pharmacyInventoryTable()
           .update(validation.value)
           .eq("id", editingBatch.id)
           .select()
@@ -380,9 +380,8 @@ export function PharmacyPage() {
         return { row: data, isEdit: true };
       }
 
-      const { data: authData } = await supabase.auth.getUser();
-      const { data, error } = await supabase
-        .from("pharmacy_inventory")
+      const { data: authData } = await authApi().getUser();
+      const { data, error } = await pharmacyInventoryTable()
         .insert({
           ...validation.value,
           created_by: authData.user?.id ?? null,

@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
+import { enquiriesTable } from "@/domains/crm/api/tables";
 
 const TITLE = "Patient Enquiry — Bhagwati Hospital, Daltonganj";
 const DESCRIPTION =
@@ -51,7 +51,7 @@ function EnquiryPage() {
       const parsed = enquirySchema.safeParse(Object.fromEntries(form.entries()));
       if (!parsed.success) throw new Error(parsed.error.issues[0]!.message);
       const v = parsed.data;
-      const { error } = await supabase.from("enquiries").insert({
+      const { error } = await enquiriesTable().insert({
         full_name: v.full_name,
         phone: v.phone,
         email: v.email || null,

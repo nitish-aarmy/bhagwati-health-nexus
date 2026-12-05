@@ -7,7 +7,9 @@ import { PageHeader } from "@/components/AppShell";
 import { EmptyState } from "@/components/StatCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { supabase } from "@/integrations/supabase/client";
+import { enquiriesTable } from "@/domains/crm/api/tables";
+import { patientsTable } from "@/domains/patient/api/tables";
+import { authApi } from "@/domains/identity/api/session";
 import { recordAudit } from "@/lib/audit";
 import { enquiriesQuery } from "@/lib/queries";
 import { guardModuleAccess } from "@/lib/route-guards";
@@ -30,9 +32,8 @@ function EnquiriesPage() {
 
   const update = useMutation({
     mutationFn: async ({ id, status }: { id: string; status: EnquiryStatus }) => {
-      const { data: auth } = await supabase.auth.getUser();
-      const { error } = await supabase
-        .from("enquiries")
+      const { data: auth } = await authApi().getUser();
+      const { error } = await enquiriesTable()
         .update({ status, handled_by: auth.user?.id ?? null })
         .eq("id", id);
       if (error) throw error;
@@ -54,9 +55,8 @@ function EnquiriesPage() {
       city?: string | null;
       message?: string | null;
     }) => {
-      const { data: auth } = await supabase.auth.getUser();
-      const { data: patient, error: pErr } = await supabase
-        .from("patients")
+      const { data: auth } = await authApi().getUser();
+      const { data: patient, error: pErr } = await patientsTable()
         .insert({
           full_name: enquiry.full_name,
           phone: enquiry.phone,
@@ -70,8 +70,7 @@ function EnquiriesPage() {
         .single();
       if (pErr) throw pErr;
 
-      const { error: uErr } = await supabase
-        .from("enquiries")
+      const { error: uErr } = await enquiriesTable()
         .update({ status: "converted", handled_by: auth.user?.id ?? null })
         .eq("id", enquiry.id);
       if (uErr) throw uErr;

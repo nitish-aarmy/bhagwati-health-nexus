@@ -10,11 +10,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FirstRunAdminSetup } from "@/components/FirstRunAdminSetup";
+import { userRolesTable } from "@/domains/identity/api/tables";
 import {
   hydrateLocalDbFromServerDisk,
   localNeedsInitialAdmin,
-  supabase,
-} from "@/integrations/supabase/client";
+  authApi,
+} from "@/domains/identity/api/session";
 import { mobileAliasEmail, normalizeIndianMobile } from "@/lib/mobile";
 import { confirmPasswordReset, requestPasswordResetOtp } from "@/lib/password-reset";
 import {
@@ -109,18 +110,20 @@ function AuthPage() {
   }, []);
 
   async function resolveLandingPath(userId: string): Promise<"/portal" | "/dashboard"> {
-    const { data: roles } = await supabase.from("user_roles").select("role").eq("user_id", userId);
+    const { data: roles } = await userRolesTable().select("role").eq("user_id", userId);
     const roleList = (roles ?? []).map((row) => row.role);
     return isPatientOnly(roleList) || roleList.length === 0 ? "/portal" : "/dashboard";
   }
 
   useEffect(() => {
-    void supabase.auth.getSession().then(({ data }) => {
-      if (!data.session) return;
-      void resolveLandingPath(data.session.user.id).then((to) => {
-        void navigate({ to });
+    void authApi()
+      .getSession()
+      .then(({ data }) => {
+        if (!data.session) return;
+        void resolveLandingPath(data.session.user.id).then((to) => {
+          void navigate({ to });
+        });
       });
-    });
   }, [navigate]);
 
   async function handleSignIn(event: React.FormEvent) {
@@ -149,7 +152,7 @@ function AuthPage() {
     }
 
     setLoading(true);
-    const { error } = await supabase.auth.signInWithPassword({
+    const { error } = await authApi().signInWithPassword({
       email: authIdentifier,
       password,
     });
@@ -162,7 +165,7 @@ function AuthPage() {
       return;
     }
     toast.success("Signed in securely");
-    const { data: auth } = await supabase.auth.getUser();
+    const { data: auth } = await authApi().getUser();
     if (!auth.user) return;
     const to = await resolveLandingPath(auth.user.id);
     void navigate({ to });
@@ -187,7 +190,7 @@ function AuthPage() {
     }
 
     setLoading(true);
-    const { data, error } = await supabase.auth.signUp({
+    const { data, error } = await authApi().signUp({
       // Mobile-alias login. The mobile is NOT verified here: the database
       // never links it to an existing hospital record (SEC-1).
       email: mobileAliasEmail(normalized),
@@ -209,7 +212,7 @@ function AuthPage() {
       setActiveTab("signin");
       return;
     }
-    const { data: auth } = await supabase.auth.getUser();
+    const { data: auth } = await authApi().getUser();
     if (!auth.user) return;
     const to = await resolveLandingPath(auth.user.id);
     void navigate({ to });

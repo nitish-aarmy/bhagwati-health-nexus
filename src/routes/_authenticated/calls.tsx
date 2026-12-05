@@ -16,7 +16,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { supabase } from "@/integrations/supabase/client";
+import { callLogsTable } from "@/domains/crm/api/tables";
+import { authApi } from "@/domains/identity/api/session";
 import { recordAudit } from "@/lib/audit";
 import { callLogsQuery, patientsQuery } from "@/lib/queries";
 import { guardModuleAccess } from "@/lib/route-guards";
@@ -36,9 +37,8 @@ function CallsPage() {
 
   const logCall = useMutation({
     mutationFn: async ({ patientId, phone }: { patientId: string; phone: string }) => {
-      const { data: auth } = await supabase.auth.getUser();
-      const { data: inserted, error } = await supabase
-        .from("call_logs")
+      const { data: auth } = await authApi().getUser();
+      const { data: inserted, error } = await callLogsTable()
         .insert({
           patient_id: patientId,
           phone,

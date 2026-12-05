@@ -1,6 +1,6 @@
 import { createFileRoute, Navigate, Outlet } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { localSessionMustChangePassword, supabase } from "@/integrations/supabase/client";
+import { localSessionMustChangePassword, authApi } from "@/domains/identity/api/session";
 import { ChangePasswordForm } from "@/components/ChangePasswordForm";
 import { AppShell } from "@/components/AppShell";
 import { PatientShell } from "@/components/PatientShell";
@@ -13,7 +13,7 @@ export const Route = createFileRoute("/_authenticated")({
   // not from beforeLoad: redirecting before hydration made React's tree differ
   // from the server HTML (hydration mismatch on direct visits to /ipd etc.).
   beforeLoad: async () => {
-    const { data, error } = await supabase.auth.getUser();
+    const { data, error } = await authApi().getUser();
     return { user: error ? null : data.user };
   },
   component: AuthenticatedLayout,

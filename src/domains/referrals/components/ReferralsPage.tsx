@@ -33,7 +33,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
+import { patientsTable } from "@/domains/patient/api/tables";
+import { referralSummariesTable } from "@/domains/referrals/api/tables";
+import { authApi } from "@/domains/identity/api/session";
 import type { Json } from "@/integrations/supabase/types";
 import { recordAudit } from "@/lib/audit";
 import { formatDateDMY, formatDateTimeDMY } from "@/lib/utils";
@@ -139,8 +141,7 @@ export function ReferralsPage() {
       patients.isFetched &&
       !patientList.some((p) => p.id === lookupPatientId),
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("patients")
+      const { data, error } = await patientsTable()
         .select("*")
         .eq("id", lookupPatientId)
         .maybeSingle();
@@ -216,26 +217,26 @@ export function ReferralsPage() {
 
     void (async () => {
       let migrated = false;
-      const { error } = await supabase
-        .from("referral_summaries")
-        .upsert(rowsToMigrate, { onConflict: "summary_id", ignoreDuplicates: true });
+      const { error } = await referralSummariesTable().upsert(rowsToMigrate, {
+        onConflict: "summary_id",
+        ignoreDuplicates: true,
+      });
 
       if (!error) {
         migrated = true;
       } else {
         for (const row of rowsToMigrate) {
-          const singleRes = await supabase
-            .from("referral_summaries")
-            .upsert(row, { onConflict: "summary_id", ignoreDuplicates: true });
+          const singleRes = await referralSummariesTable().upsert(row, {
+            onConflict: "summary_id",
+            ignoreDuplicates: true,
+          });
           if (!singleRes.error) {
             migrated = true;
           } else if (row.patient_id) {
-            const orphanFallback = await supabase
-              .from("referral_summaries")
-              .upsert(
-                { ...row, patient_id: null },
-                { onConflict: "summary_id", ignoreDuplicates: true },
-              );
+            const orphanFallback = await referralSummariesTable().upsert(
+              { ...row, patient_id: null },
+              { onConflict: "summary_id", ignoreDuplicates: true },
+            );
             if (!orphanFallback.error) migrated = true;
           }
         }
@@ -770,9 +771,7 @@ export function ReferralsPage() {
       let resolvedSummaryId = activeSummaryId?.trim() || draft.activeSummaryId?.trim() || "";
       if (!resolvedSummaryId) {
         const knownSummaryIds = new Set<string>(referralSummaryRows.map((row) => row.summary_id));
-        const { data: existingIdRows } = await supabase
-          .from("referral_summaries")
-          .select("summary_id");
+        const { data: existingIdRows } = await referralSummariesTable().select("summary_id");
         if (Array.isArray(existingIdRows)) {
           for (const row of existingIdRows as Array<{ summary_id?: unknown }>) {
             const existingId = typeof row?.summary_id === "string" ? row.summary_id.trim() : "";
@@ -789,11 +788,10 @@ export function ReferralsPage() {
         updatedAt: nowIso,
       });
 
-      const { data: authData } = await supabase.auth.getUser();
+      const { data: authData } = await authApi().getUser();
       const createdBy = authData.user?.id ?? null;
 
-      const { data: savedRow, error } = await supabase
-        .from("referral_summaries")
+      const { data: savedRow, error } = await referralSummariesTable()
         .upsert(
           {
             summary_id: summaryId,

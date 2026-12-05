@@ -19,7 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { adminCreateLocalStaff, adminResetLocalPassword } from "@/integrations/supabase/client";
+import { adminCreateLocalStaff, adminResetLocalPassword } from "@/domains/identity/api/session";
 import { APP_ROLES, ROLE_LABELS } from "@/lib/roles";
 
 /** Readable random temporary password (no look-alike characters). */

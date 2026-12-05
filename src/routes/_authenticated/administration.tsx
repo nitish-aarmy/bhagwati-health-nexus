@@ -19,15 +19,14 @@ import {
 } from "@/components/ui/select";
 import { DataRequestsAdmin } from "@/components/DataRequestsAdmin";
 import { AddLocalStaffForm, ResetLocalPasswordButton } from "@/components/LocalStaffLogins";
+import { userRolesTable } from "@/domains/identity/api/tables";
+import { isLocalEngineActive, listLocalLogins } from "@/domains/identity/api/session";
 import {
   configureSupabaseCloud,
   getSupabaseConnectionConfig,
-  isLocalEngineActive,
-  listLocalLogins,
-  supabase,
   syncLocalDbToSupabaseCloud,
   testSupabaseConnection,
-} from "@/integrations/supabase/client";
+} from "@/domains/admin/api/connection";
 import {
   downloadEncryptedBackup,
   downloadPlainBackup,
@@ -119,9 +118,10 @@ function AdministrationPage() {
 
   const assignRole = useMutation({
     mutationFn: async ({ userId, role }: { userId: string; role: AppRole }) => {
-      const { error } = await supabase
-        .from("user_roles")
-        .upsert({ user_id: userId, role }, { onConflict: "user_id,role", ignoreDuplicates: true });
+      const { error } = await userRolesTable().upsert(
+        { user_id: userId, role },
+        { onConflict: "user_id,role", ignoreDuplicates: true },
+      );
       if (error) throw error;
     },
     onSuccess: () => {

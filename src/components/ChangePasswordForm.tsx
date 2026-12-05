@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { changeLocalPassword, isLocalEngineActive, supabase } from "@/integrations/supabase/client";
+import { changeLocalPassword, isLocalEngineActive, authApi } from "@/domains/identity/api/session";
 import { newPasswordProblems } from "@/lib/local-password";
 
 /** Change the signed-in user's password (offline engine or Supabase Auth). */
@@ -17,13 +17,13 @@ export async function changeOwnPassword(
   if (isLocalEngineActive()) return changeLocalPassword(currentPassword, newPassword);
   const problems = newPasswordProblems(newPassword);
   if (problems.length > 0) return { ok: false, error: `Password needs ${problems.join(", ")}` };
-  const { data } = await supabase.auth.getUser();
+  const { data } = await authApi().getUser();
   const email = data.user?.email;
   if (!email) return { ok: false, error: "Sign in first" };
   // Re-authenticate so a borrowed, unlocked screen cannot change the password.
-  const check = await supabase.auth.signInWithPassword({ email, password: currentPassword });
+  const check = await authApi().signInWithPassword({ email, password: currentPassword });
   if (check.error) return { ok: false, error: "Current password is incorrect" };
-  const { error } = await supabase.auth.updateUser({ password: newPassword });
+  const { error } = await authApi().updateUser({ password: newPassword });
   return error ? { ok: false, error: error.message } : { ok: true };
 }
 

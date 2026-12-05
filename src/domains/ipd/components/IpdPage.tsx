@@ -38,7 +38,7 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
+import { ipdAdmissionsTable } from "@/domains/ipd/api/tables";
 import { recordAudit } from "@/lib/audit";
 import { DOCTORS } from "@/lib/data";
 import { ipdAdmissionsQuery, patientsQuery } from "@/lib/queries";
@@ -228,10 +228,7 @@ export function IpdPage() {
         notesInput: editGeneralNotes,
       });
 
-      const { error } = await supabase
-        .from("ipd_admissions")
-        .update(payload)
-        .eq("id", editingAdmission.id);
+      const { error } = await ipdAdmissionsTable().update(payload).eq("id", editingAdmission.id);
       if (error) {
         throw toIpdWriteError(
           error,
@@ -288,8 +285,7 @@ export function IpdPage() {
         notesInput: newGeneralNotes,
       });
 
-      const { data: inserted, error } = await supabase
-        .from("ipd_admissions")
+      const { data: inserted, error } = await ipdAdmissionsTable()
         .insert(payload)
         .select("*")
         .single();

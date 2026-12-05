@@ -36,7 +36,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
+import { invoicesTable } from "@/domains/billing/api/tables";
+import { labOrdersTable } from "@/domains/lab/api/tables";
+import { authApi } from "@/domains/identity/api/session";
 import { formatCurrency, recordAudit } from "@/lib/audit";
 import { DOCTORS, HOSPITAL_INFO, TEST_CATEGORIES, type TestCategory } from "@/lib/data";
 import { labOrdersQuery, patientsQuery } from "@/lib/queries";
@@ -245,8 +247,7 @@ function LaboratoryPage() {
 
       // Chitra Bill Flow integration: automatically generate a linked hospital invoice when price > 0
       if (autoGenerateBill && price > 0) {
-        const { data: createdInvoice, error: invError } = await supabase
-          .from("invoices")
+        const { data: createdInvoice, error: invError } = await invoicesTable()
           .insert({
             patient_id: patientId,
             items: [{ description: `Pathology / Lab: ${testName} (${barcode})`, amount: price }],
@@ -274,8 +275,7 @@ function LaboratoryPage() {
         parameters: {},
       };
 
-      const { data: inserted, error } = await supabase
-        .from("lab_orders")
+      const { data: inserted, error } = await labOrdersTable()
         .insert({
           patient_id: patientId,
           test_name: testName,
@@ -326,7 +326,7 @@ function LaboratoryPage() {
         patch["status"] = status;
         if (status === "sample_collected") patch["collected_at"] = new Date().toISOString();
         if (status === "approved") {
-          const { data: auth } = await supabase.auth.getUser();
+          const { data: auth } = await authApi().getUser();
           patch["approved_at"] = new Date().toISOString();
           patch["approved_by"] = auth.user?.id ?? null;
         }
@@ -335,7 +335,7 @@ function LaboratoryPage() {
       if (resultValues !== undefined) patch["result_values"] = resultValues as Json;
       if (isAbnormal !== undefined) patch["is_abnormal"] = isAbnormal;
 
-      const { error } = await supabase.from("lab_orders").update(patch).eq("id", id);
+      const { error } = await labOrdersTable().update(patch).eq("id", id);
       if (error) throw error;
       await recordAudit({
         action: "lab_order.updated",

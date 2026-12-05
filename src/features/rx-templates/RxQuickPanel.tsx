@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
+import { rxFavouriteMedicinesTable, rxTemplatesTable } from "@/domains/clinical/api/tables";
 import { recordAudit } from "@/lib/audit";
 import { TEST_CATEGORIES } from "@/lib/data";
 import type { AppRole } from "@/lib/roles";
@@ -47,8 +47,7 @@ function useRxTemplates() {
   return useQuery({
     queryKey: ["rx-templates"],
     queryFn: async (): Promise<RxTemplate[]> => {
-      const { data, error } = await supabase
-        .from("rx_templates")
+      const { data, error } = await rxTemplatesTable()
         .select("*")
         .order("created_at", { ascending: true });
       if (error) throw error;
@@ -62,8 +61,7 @@ function useRxFavourites(enabled: boolean) {
     queryKey: ["rx-favourites"],
     enabled,
     queryFn: async (): Promise<FavouriteRow[]> => {
-      const { data, error } = await supabase
-        .from("rx_favourite_medicines")
+      const { data, error } = await rxFavouriteMedicinesTable()
         .select("*")
         .order("created_at", { ascending: true });
       if (error) throw error;
@@ -215,8 +213,7 @@ export function RxQuickPanel({
     mutationFn: async (name: string) => {
       const trimmed = name.trim();
       if (!trimmed) throw new Error("Give the template a name");
-      const { data, error } = await supabase
-        .from("rx_templates")
+      const { data, error } = await rxTemplatesTable()
         .insert({
           scope: "personal",
           name: trimmed,
@@ -250,7 +247,7 @@ export function RxQuickPanel({
 
   const deleteTemplate = useMutation({
     mutationFn: async (template: RxTemplate) => {
-      const { error } = await supabase.from("rx_templates").delete().eq("id", template.id);
+      const { error } = await rxTemplatesTable().delete().eq("id", template.id);
       if (error) throw error;
       await recordAudit({
         action: "rx_template.deleted",
@@ -269,14 +266,11 @@ export function RxQuickPanel({
     mutationFn: async (m: RxMedicine) => {
       const existing = favourites.find((f) => sameMedicine(f, m));
       if (existing) {
-        const { error } = await supabase
-          .from("rx_favourite_medicines")
-          .delete()
-          .eq("id", existing.id);
+        const { error } = await rxFavouriteMedicinesTable().delete().eq("id", existing.id);
         if (error) throw error;
         return "removed" as const;
       }
-      const { error } = await supabase.from("rx_favourite_medicines").insert({
+      const { error } = await rxFavouriteMedicinesTable().insert({
         name: m.name.trim(),
         dose: m.dose.trim(),
         frequency: m.frequency,

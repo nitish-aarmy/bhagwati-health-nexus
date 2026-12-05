@@ -4,7 +4,8 @@ import { ArrowRight, ShieldCheck, Stethoscope, UserRound } from "lucide-react";
 
 import { BrandMark } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
-import { supabase } from "@/integrations/supabase/client";
+import { userRolesTable } from "@/domains/identity/api/tables";
+import { authApi } from "@/domains/identity/api/session";
 import { isPatientOnly } from "@/lib/roles";
 
 export const Route = createFileRoute("/")({
@@ -26,12 +27,9 @@ function Index() {
 
   useEffect(() => {
     void (async () => {
-      const { data: auth } = await supabase.auth.getUser();
+      const { data: auth } = await authApi().getUser();
       if (!auth.user) return;
-      const { data: roles } = await supabase
-        .from("user_roles")
-        .select("role")
-        .eq("user_id", auth.user.id);
+      const { data: roles } = await userRolesTable().select("role").eq("user_id", auth.user.id);
       const roleList = (roles ?? []).map((r) => r.role);
       void navigate({
         to: isPatientOnly(roleList) || roleList.length === 0 ? "/portal" : "/dashboard",

@@ -21,7 +21,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
+import { invoicesTable, paymentTransactionsTable } from "@/domains/billing/api/tables";
+import { appointmentsTable } from "@/domains/clinical/api/tables";
+import { ipdAdmissionsTable } from "@/domains/ipd/api/tables";
+import { labOrdersTable } from "@/domains/lab/api/tables";
+import { patientsTable } from "@/domains/patient/api/tables";
+import { authApi } from "@/domains/identity/api/session";
 import type { Database } from "@/integrations/supabase/types";
 import { formatCurrency, recordAudit } from "@/lib/audit";
 import { assertRequiredConsents, recordConsents } from "@/lib/dpdp";
@@ -100,10 +105,9 @@ export function PortalPage() {
   const profile = useQuery({
     queryKey: ["portal-profile"],
     queryFn: async () => {
-      const { data: auth } = await supabase.auth.getUser();
+      const { data: auth } = await authApi().getUser();
       if (!auth.user) return null;
-      const { data, error } = await supabase
-        .from("patients")
+      const { data, error } = await patientsTable()
         .select("*")
         .eq("user_id", auth.user.id)
         .maybeSingle();
@@ -116,8 +120,7 @@ export function PortalPage() {
     queryKey: ["portal-appointments", profile.data?.id],
     enabled: Boolean(profile.data?.id),
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("appointments")
+      const { data, error } = await appointmentsTable()
         .select("*")
         .eq("patient_id", profile.data!.id)
         .order("scheduled_at", { ascending: false })
@@ -131,8 +134,7 @@ export function PortalPage() {
     queryKey: ["portal-labs", profile.data?.id],
     enabled: Boolean(profile.data?.id),
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("lab_orders")
+      const { data, error } = await labOrdersTable()
         .select("*")
         .eq("patient_id", profile.data!.id)
         .order("created_at", { ascending: false })
@@ -146,8 +148,7 @@ export function PortalPage() {
     queryKey: ["portal-invoices", profile.data?.id],
     enabled: Boolean(profile.data?.id),
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("invoices")
+      const { data, error } = await invoicesTable()
         .select("*")
         .eq("patient_id", profile.data!.id)
         .order("created_at", { ascending: false })
@@ -161,8 +162,7 @@ export function PortalPage() {
     queryKey: ["portal-ipd", profile.data?.id],
     enabled: Boolean(profile.data?.id),
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("ipd_admissions")
+      const { data, error } = await ipdAdmissionsTable()
         .select("*")
         .eq("patient_id", profile.data!.id)
         .order("admitted_at", { ascending: false })
@@ -176,8 +176,7 @@ export function PortalPage() {
     queryKey: ["portal-payments", profile.data?.id],
     enabled: Boolean(profile.data?.id),
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("payment_transactions")
+      const { data, error } = await paymentTransactionsTable()
         .select("*")
         .eq("patient_id", profile.data!.id)
         .order("created_at", { ascending: false })
@@ -189,7 +188,7 @@ export function PortalPage() {
 
   const register = useMutation({
     mutationFn: async (form: FormData) => {
-      const { data: auth } = await supabase.auth.getUser();
+      const { data: auth } = await authApi().getUser();
       if (!auth.user) throw new Error("Not signed in");
 
       const fullName = String(form.get("full_name") ?? "").trim();
@@ -202,8 +201,7 @@ export function PortalPage() {
       const purposes = consentPurposesFromForm(form);
       assertRequiredConsents(purposes);
 
-      const { data: inserted, error } = await supabase
-        .from("patients")
+      const { data: inserted, error } = await patientsTable()
         .insert({
           user_id: auth.user.id,
           full_name: fullName,
@@ -249,8 +247,7 @@ export function PortalPage() {
       const ward =
         visitType === "ipd" ? parsePortalWardInput(String(form.get("ward") ?? "")) : null;
 
-      const { data: inserted, error } = await supabase
-        .from("appointments")
+      const { data: inserted, error } = await appointmentsTable()
         .insert({
           patient_id: profile.data.id,
           scheduled_at: scheduledIso,
@@ -265,7 +262,7 @@ export function PortalPage() {
 
       const insertedAppointment = inserted as Pick<AppointmentRow, "id">;
       if (visitType === "ipd") {
-        const { error: ipdError } = await supabase.from("ipd_admissions").insert({
+        const { error: ipdError } = await ipdAdmissionsTable().insert({
           patient_id: profile.data.id,
           appointment_id: insertedAppointment.id,
           admission_status: "requested",

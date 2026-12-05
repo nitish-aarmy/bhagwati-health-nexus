@@ -26,7 +26,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
+import { callLogsTable, followUpsTable } from "@/domains/crm/api/tables";
+import { authApi } from "@/domains/identity/api/session";
 import { recordAudit } from "@/lib/audit";
 import { callLogsQuery, followUpsQuery, patientsQuery } from "@/lib/queries";
 
@@ -51,8 +52,7 @@ function CrmPage() {
       if (!patientId) throw new Error("Select a patient");
       const dueAt = String(form.get("due_at") ?? "");
       if (!dueAt) throw new Error("Pick a due date");
-      const { data: inserted, error } = await supabase
-        .from("follow_ups")
+      const { data: inserted, error } = await followUpsTable()
         .insert({
           patient_id: patientId,
           due_date: new Date(dueAt).toISOString(),
@@ -80,8 +80,7 @@ function CrmPage() {
 
   const complete = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase
-        .from("follow_ups")
+      const { error } = await followUpsTable()
         .update({ is_done: true, outcome: "completed" })
         .eq("id", id);
       if (error) throw error;
@@ -93,8 +92,8 @@ function CrmPage() {
 
   const logCall = useMutation({
     mutationFn: async ({ patient, phone }: { patient: string; phone: string }) => {
-      const { data: auth } = await supabase.auth.getUser();
-      const { error } = await supabase.from("call_logs").insert({
+      const { data: auth } = await authApi().getUser();
+      const { error } = await callLogsTable().insert({
         patient_id: patient,
         phone,
         direction: "outgoing",

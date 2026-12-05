@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { createInitialLocalAdmin } from "@/integrations/supabase/client";
+import { createInitialLocalAdmin } from "@/domains/identity/api/session";
 import { adminPasswordProblems } from "@/lib/local-password";
 
 /**

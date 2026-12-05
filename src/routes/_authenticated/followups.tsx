@@ -26,7 +26,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
+import { followUpsTable } from "@/domains/crm/api/tables";
 import { recordAudit } from "@/lib/audit";
 import { followUpsQuery, patientsQuery } from "@/lib/queries";
 import { guardModuleAccess } from "@/lib/route-guards";
@@ -51,8 +51,7 @@ function FollowUpsPage() {
       const dueAt = String(form.get("due_at") ?? "");
       if (!dueAt) throw new Error("Pick a due date");
 
-      const { data: inserted, error } = await supabase
-        .from("follow_ups")
+      const { data: inserted, error } = await followUpsTable()
         .insert({
           patient_id: patientId,
           due_date: new Date(dueAt).toISOString().slice(0, 10),
@@ -82,8 +81,7 @@ function FollowUpsPage() {
 
   const complete = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase
-        .from("follow_ups")
+      const { error } = await followUpsTable()
         .update({ is_done: true, outcome: "completed" })
         .eq("id", id);
       if (error) throw error;

@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Session, User } from "@supabase/supabase-js";
 
-import { hydrateLocalDbFromServerDisk, supabase } from "@/integrations/supabase/client";
+import { profilesTable, userRolesTable } from "@/domains/identity/api/tables";
+import { hydrateLocalDbFromServerDisk, authApi } from "@/domains/identity/api/session";
 import type { AppRole } from "@/lib/roles";
 
 export type StaffProfile = {
@@ -22,14 +23,14 @@ export function useSession() {
 
   useEffect(() => {
     let active = true;
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => {
+    const { data: sub } = authApi().onAuthStateChange((_event, next) => {
       if (!active) return;
       setSession(next);
       setLoading(false);
     });
     void (async () => {
       await hydrateLocalDbFromServerDisk();
-      const { data } = await supabase.auth.getSession();
+      const { data } = await authApi().getSession();
       if (!active) return;
       setSession(data.session);
       setLoading(false);
@@ -50,10 +51,7 @@ export function useCurrentUser() {
     queryKey: ["user-roles", user?.id],
     enabled: Boolean(user?.id),
     queryFn: async (): Promise<AppRole[]> => {
-      const { data, error } = await supabase
-        .from("user_roles")
-        .select("role")
-        .eq("user_id", user!.id);
+      const { data, error } = await userRolesTable().select("role").eq("user_id", user!.id);
       if (error) throw error;
       return (data ?? []).map((row) => row.role as AppRole);
     },
@@ -63,8 +61,7 @@ export function useCurrentUser() {
     queryKey: ["profile", user?.id],
     enabled: Boolean(user?.id),
     queryFn: async (): Promise<StaffProfile | null> => {
-      const { data, error } = await supabase
-        .from("profiles")
+      const { data, error } = await profilesTable()
         .select("id, full_name, employee_code, department, designation, phone, is_active")
         .eq("id", user!.id)
         .maybeSingle();
@@ -84,7 +81,7 @@ export function useCurrentUser() {
 export function useSignOut() {
   const queryClient = useQueryClient();
   return async () => {
-    await supabase.auth.signOut();
+    await authApi().signOut();
     queryClient.clear();
     if (typeof window !== "undefined") {
       window.location.href = "/auth";

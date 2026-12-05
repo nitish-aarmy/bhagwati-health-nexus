@@ -53,5 +53,45 @@ export default tseslint.config(
       "@typescript-eslint/no-unused-vars": "off",
     },
   },
+  {
+    // Phase 1 data-access boundary: screens, components and hooks never talk to the
+    // database client directly; they call src/domains/<domain>/api instead.
+    // (Also enforced by src/test/data-access-boundary.test.ts.)
+    files: [
+      "src/routes/**/*.{ts,tsx}",
+      "src/components/**/*.{ts,tsx}",
+      "src/hooks/**/*.{ts,tsx}",
+      "src/features/**/*.{ts,tsx}",
+      "src/domains/*/components/**/*.{ts,tsx}",
+      "src/domains/*/hooks/**/*.{ts,tsx}",
+      "src/domains/*/lib/**/*.{ts,tsx}",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "server-only",
+              message:
+                "TanStack Start does not use the Next.js `server-only` package. Rename the module to `*.server.ts` or mark it with `@tanstack/react-start/server-only`.",
+            },
+            {
+              name: "@/integrations/supabase/client",
+              message:
+                "UI code must not call the database client directly. Use (or add) a function in src/domains/<domain>/api.",
+            },
+          ],
+          patterns: [
+            {
+              group: ["**/integrations/supabase/client", "**/integrations/supabase/client.server"],
+              message:
+                "UI code must not call the database client directly. Use (or add) a function in src/domains/<domain>/api.",
+            },
+          ],
+        },
+      ],
+    },
+  },
   eslintPluginPrettier,
 );

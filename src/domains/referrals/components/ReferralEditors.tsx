@@ -30,7 +30,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
+import { labOrdersTable } from "@/domains/lab/api/tables";
 import { formatDateDMY } from "@/lib/utils";
 import {
   INVESTIGATION_TEST_LIBRARY,
@@ -331,8 +331,7 @@ export function InvestigationEditor({
   const labTestNames = useQuery({
     queryKey: ["lab-investigation-test-names"],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("lab_orders")
+      const { data, error } = await labOrdersTable()
         .select("test_name, category")
         .in("category", ["pathology", "radiology", "cardiology"])
         .order("test_name", { ascending: true })

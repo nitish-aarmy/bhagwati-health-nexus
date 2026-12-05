@@ -23,7 +23,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
+import { patientConsentsTable, userRolesTable } from "@/domains/identity/api/tables";
+import { patientsTable } from "@/domains/patient/api/tables";
+import { authApi } from "@/domains/identity/api/session";
 import { recordAudit } from "@/lib/audit";
 import { recordConsents } from "@/lib/dpdp";
 import { canLinkPatientAccounts } from "@/lib/patient-account-link";
@@ -60,12 +62,9 @@ function PatientsPage() {
   const myRoles = useQuery({
     queryKey: ["my-roles"],
     queryFn: async () => {
-      const { data: auth } = await supabase.auth.getUser();
+      const { data: auth } = await authApi().getUser();
       if (!auth.user) return [] as AppRole[];
-      const { data: rows } = await supabase
-        .from("user_roles")
-        .select("role")
-        .eq("user_id", auth.user.id);
+      const { data: rows } = await userRolesTable().select("role").eq("user_id", auth.user.id);
       return ((rows ?? []) as { role: AppRole }[]).map((r) => r.role);
     },
   });
@@ -74,8 +73,7 @@ function PatientsPage() {
   const consented = useQuery({
     queryKey: ["dpdp-treatment-consents"],
     queryFn: async () => {
-      const { data: rows } = await supabase
-        .from("patient_consents")
+      const { data: rows } = await patientConsentsTable()
         .select("patient_id")
         .eq("purpose", "treatment")
         .is("withdrawn_at", null);
@@ -90,8 +88,7 @@ function PatientsPage() {
       if (!parsed.success) throw new Error(parsed.error.issues[0]!.message);
       const v = parsed.data;
       const purposes = consentPurposesFromForm(form);
-      const { data: inserted, error } = await supabase
-        .from("patients")
+      const { data: inserted, error } = await patientsTable()
         .insert({
           full_name: v.full_name,
           phone: v.phone,
