@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const BASE_URL = "http://127.0.0.1:4173";
+const BASE_URL = `http://127.0.0.1:${process.env["E2E_PORT"] ?? "4173"}`;
 const SNAPSHOT_PATH = path.resolve(process.cwd(), ".data", ".e2e-db-snapshot.json");
 
 type DbSnapshot = {

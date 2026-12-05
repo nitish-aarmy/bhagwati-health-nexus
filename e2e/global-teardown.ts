@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const BASE_URL = "http://127.0.0.1:4173";
+const BASE_URL = `http://127.0.0.1:${process.env["E2E_PORT"] ?? "4173"}`;
 const DATA_DIR = path.resolve(process.cwd(), ".data");
 const SNAPSHOT_PATH = path.join(DATA_DIR, ".e2e-db-snapshot.json");
 const DB_FILE_PATH = path.join(DATA_DIR, "bhagwati-hospital-db.json");

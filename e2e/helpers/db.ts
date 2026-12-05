@@ -1,6 +1,6 @@
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 
-export const BASE_URL = "http://127.0.0.1:4173";
+export const BASE_URL = `http://127.0.0.1:${process.env["E2E_PORT"] ?? "4173"}`;
 export const LOCAL_DB_KEY = "bhagwati.local.db.v1";
 export const SUPABASE_CONFIG_KEY = "bhagwati.supabase.config.v1";
 export const REFERRAL_QUEUE_KEY = "bhagwati:discharge-summary-queue";
