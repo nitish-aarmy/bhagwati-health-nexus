@@ -32,12 +32,8 @@ import {
 } from "@/features/referral-summary/handoff";
 import { RootContent } from "@/routes/__root";
 import { Route as AuthenticatedRoute } from "@/routes/_authenticated/route";
-import {
-  buildSummaryQueueItem,
-  doctorDisplayName,
-  readSummaryQueue,
-  Route as ReferralsRoute,
-} from "@/routes/_authenticated/referrals";
+import { buildSummaryQueueItem, doctorDisplayName, readSummaryQueue } from "@/domains/referrals";
+import { Route as ReferralsRoute } from "@/routes/_authenticated/referrals";
 
 const ORIGINAL_USER_AGENT = navigator.userAgent;
 

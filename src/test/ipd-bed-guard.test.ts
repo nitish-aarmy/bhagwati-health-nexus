@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { clearSupabaseCloudOverride } from "@/integrations/supabase/client";
-import { toIpdWriteError } from "@/routes/_authenticated/ipd";
+import { toIpdWriteError } from "@/domains/ipd";
 import { resetLocalDbWithDemoAccounts } from "@/test/demo-accounts";
 import { looseSupabase as supabase } from "@/test/loose-supabase";
 

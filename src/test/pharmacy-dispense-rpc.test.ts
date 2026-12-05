@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearSupabaseCloudOverride, configureSupabaseCloud } from "@/integrations/supabase/client";
-import { dispenseMedicineAndSyncInvoice } from "@/routes/_authenticated/pharmacy";
+import { dispenseMedicineAndSyncInvoice } from "@/domains/pharmacy";
 
 // DATA-2: in cloud mode the dispense is ONE call to public.pharmacy_dispense();
 // no separate table writes (which could leave partial state) are made.

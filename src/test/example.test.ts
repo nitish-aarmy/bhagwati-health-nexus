@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient } from "@tanstack/react-query";
-import { buildSummaryQueueItem, doctorDisplayName } from "@/routes/_authenticated/referrals";
+import { buildSummaryQueueItem, doctorDisplayName } from "@/domains/referrals";
 import { RootContent } from "@/routes/__root";
 
 describe("discharge summary helpers and app shell", () => {

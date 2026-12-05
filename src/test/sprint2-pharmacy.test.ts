@@ -22,7 +22,7 @@ import {
   PharmacyPage,
   validateBatchInput,
   type PharmacyInventoryRow,
-} from "@/routes/_authenticated/pharmacy";
+} from "@/domains/pharmacy";
 
 const ORIGINAL_USER_AGENT = navigator.userAgent;
 

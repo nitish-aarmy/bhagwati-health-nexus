@@ -36,7 +36,7 @@ import {
   validateAndBuildAdmissionUpdate,
   validateAndBuildDirectAdmissionInsert,
   type IpdAdmissionWithPatient,
-} from "@/routes/_authenticated/ipd";
+} from "@/domains/ipd";
 import {
   formatPortalIpdStatus,
   formatPortalWardDisplay,

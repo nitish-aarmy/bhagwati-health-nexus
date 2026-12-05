@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  latestPrescriptionFor,
-  prescriptionRefLabel,
-  prescriptionsFor,
-} from "@/routes/_authenticated/pharmacy";
+import { latestPrescriptionFor, prescriptionRefLabel, prescriptionsFor } from "@/domains/pharmacy";
 
 const appts = [
   {
