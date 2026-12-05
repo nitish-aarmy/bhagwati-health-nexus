@@ -20,6 +20,8 @@ export default tseslint.config(
       "test-results",
       "coverage",
       "src/routeTree.gen.ts",
+      // Vendored agent skills (installed by the skills CLI, not app code).
+      ".agents",
     ],
   },
   {

@@ -14,3 +14,5 @@ pnpm-lock.yaml
 package-lock.json
 bun.lock
 routeTree.gen.ts
+# Vendored agent skills (installed by the skills CLI, not app code)
+.agents
