@@ -20,7 +20,7 @@ Do not read whole large files; grep, then open line ranges.
 
 - Branch only (never `main`). No force-push/rebase/amend of pushed commits.
 - Never commit secrets or `.env*` (only `.env.example`). Never print key values.
-- All data access goes through the `supabase` proxy in `src/integrations/supabase/client.ts`.
+- UI code (routes, components, hooks, `src/domains/*/{components,lib}`) never imports `@/integrations/supabase/client`; it calls `src/domains/<domain>/api` (ESLint + `src/test/data-access-boundary.test.ts` enforce this). Architecture and ADRs: `docs/architecture/`.
 - RLS is the real security boundary. Client RBAC (`src/lib/roles.ts`) is UX only.
 - Health data (PHI): no PHI in logs, toasts, URLs, test fixtures or AI prompts. Use fake data.
 - Schema changes = new file in `supabase/migrations/` + update `src/integrations/supabase/types.ts`.

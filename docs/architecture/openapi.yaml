@@ -1,0 +1,520 @@
+openapi: 3.1.0
+info:
+  title: Bhagwati Health Nexus API (target contract, Phase 2)
+  version: 0.1.0
+  description: |
+    Target REST contract for `services/api` (Spring Boot). Phase 1 deliverable: nothing serves it
+    yet. It mirrors what the app does today through `src/domains/{patient,billing,identity}/api`,
+    so screens can switch from Supabase to this API without behaviour changes.
+    Rules carried over from the database: role checks follow `role_module_access`
+    (`src/lib/roles.ts`); money flows are single transactions
+    (`billing_create_invoice`, `billing_settle_invoice`); every write is audited server-side.
+    No PHI in URLs or logs: search terms go in the query string only for staff search and are
+    never logged.
+servers:
+  - url: https://api.staging.example.in/api/v1
+    description: Staging (India region). Placeholder host.
+security:
+  - bearerAuth: []
+tags:
+  - name: identity
+  - name: patient
+  - name: billing
+paths:
+  /me:
+    get:
+      tags: [identity]
+      summary: Current user, roles and allowed modules
+      operationId: getMe
+      parameters: [{ $ref: "#/components/parameters/TenantId" }]
+      responses:
+        "200":
+          description: Signed-in user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /me/password:
+    post:
+      tags: [identity]
+      summary: Change own password (needs the current password)
+      operationId: changeMyPassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string, format: password }
+                newPassword: { type: string, format: password, minLength: 10 }
+      responses:
+        "204": { description: Changed }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /auth/password-reset/request:
+    post:
+      tags: [identity]
+      summary: Request an SMS OTP (same response whether or not the account exists)
+      operationId: requestPasswordReset
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mobile]
+              properties:
+                mobile: { type: string, pattern: "^[6-9][0-9]{9}$" }
+      responses:
+        "202": { description: Accepted }
+        "429": { description: Too many requests }
+  /auth/password-reset/confirm:
+    post:
+      tags: [identity]
+      summary: Set a new password with the OTP
+      operationId: confirmPasswordReset
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mobile, otp, newPassword]
+              properties:
+                mobile: { type: string, pattern: "^[6-9][0-9]{9}$" }
+                otp: { type: string, pattern: "^[0-9]{6}$" }
+                newPassword: { type: string, format: password, minLength: 10 }
+      responses:
+        "204": { description: Password changed }
+        "400": { $ref: "#/components/responses/ValidationError" }
+  /staff:
+    get:
+      tags: [identity]
+      summary: List staff with roles (administration module)
+      operationId: listStaff
+      parameters: [{ $ref: "#/components/parameters/TenantId" }]
+      responses:
+        "200":
+          description: Staff list
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/StaffMember" } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /staff/{userId}/roles:
+    put:
+      tags: [identity]
+      summary: Replace a staff member's roles (administration module, audited)
+      operationId: setStaffRoles
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [roles]
+              properties:
+                roles: { type: array, items: { $ref: "#/components/schemas/AppRole" } }
+      responses:
+        "204": { description: Updated }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /patients:
+    get:
+      tags: [patient]
+      summary: Search patients by name, phone or UHID (newest first, max 100)
+      operationId: searchPatients
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - { name: q, in: query, schema: { type: string, maxLength: 100 } }
+        - {
+            name: limit,
+            in: query,
+            schema: { type: integer, minimum: 1, maximum: 100, default: 100 },
+          }
+      responses:
+        "200":
+          description: Matching patients
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Patient" } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [patient]
+      summary: Register a patient (UHID assigned by the server; duplicate phone check)
+      operationId: registerPatient
+      parameters: [{ $ref: "#/components/parameters/TenantId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PatientCreate" }
+      responses:
+        "201":
+          description: Registered
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Patient" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /patients/{patientId}:
+    get:
+      tags: [patient]
+      summary: One patient
+      operationId: getPatient
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - { $ref: "#/components/parameters/PatientId" }
+      responses:
+        "200":
+          description: Patient
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Patient" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [patient]
+      summary: Update demographics / clinical flags (audited)
+      operationId: updatePatient
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - { $ref: "#/components/parameters/PatientId" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PatientUpdate" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Patient" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /patients/{patientId}/consents:
+    get:
+      tags: [patient]
+      summary: DPDP consents for a patient
+      operationId: listConsents
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - { $ref: "#/components/parameters/PatientId" }
+      responses:
+        "200":
+          description: Consents
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Consent" } }
+  /invoices:
+    get:
+      tags: [billing]
+      summary: Invoice ledger (newest first)
+      operationId: listInvoices
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - { name: patientId, in: query, schema: { type: string, format: uuid } }
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/InvoiceStatus" } }
+      responses:
+        "200":
+          description: Invoices
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Invoice" } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [billing]
+      summary: Create a Chitra Bill and its initial payment in one transaction
+      description: |
+        Same rules as `public.billing_create_invoice`: line items with a blank description or
+        amount <= 0 are dropped; total = max(subtotal - discount, 0); status = paid when
+        received >= total, partial when received > 0, else unpaid; a payment transaction is
+        written only when received > 0. Idempotency-Key makes retries safe.
+      operationId: createInvoice
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InvoiceCreate" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Invoice" }
+        "400": { $ref: "#/components/responses/ValidationError" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /invoices/{invoiceId}:
+    get:
+      tags: [billing]
+      summary: One invoice with its payments
+      operationId: getInvoice
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - { $ref: "#/components/parameters/InvoiceId" }
+      responses:
+        "200":
+          description: Invoice
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/Invoice" }
+                  - type: object
+                    properties:
+                      payments: { type: array, items: { $ref: "#/components/schemas/Payment" } }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /invoices/{invoiceId}/settle:
+    post:
+      tags: [billing]
+      summary: Mark fully paid; records the remaining balance as one cash payment
+      description: Same rules as `public.billing_settle_invoice` (row lock, no double payment).
+      operationId: settleInvoice
+      parameters:
+        - { $ref: "#/components/parameters/TenantId" }
+        - { $ref: "#/components/parameters/InvoiceId" }
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      responses:
+        "200":
+          description: Settled invoice
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Invoice" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Supabase Auth access token (ADR-0002), verified by the API.
+  parameters:
+    TenantId:
+      name: X-Tenant-Id
+      in: header
+      required: false
+      description: Reserved for multi-hospital use (Phase 3). Ignored until tenants exist.
+      schema: { type: string, format: uuid }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema: { type: string, maxLength: 64 }
+    PatientId:
+      name: patientId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    InvoiceId:
+      name: invoiceId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    Unauthorized:
+      description: Missing or invalid token
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    Forbidden:
+      description: Role lacks the module (role_module_access)
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    NotFound:
+      description: Not found
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    ValidationError:
+      description: Invalid input (message is safe to show to staff)
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+  schemas:
+    Problem:
+      type: object
+      required: [title, status]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code: { type: string, description: "Postgres-style code, e.g. 42501, 22023, P0002" }
+    AppRole:
+      type: string
+      enum:
+        [
+          super_admin,
+          owner,
+          admin,
+          receptionist,
+          doctor,
+          pathologist,
+          lab_technician,
+          radiologist,
+          nurse,
+          pharmacist,
+          billing,
+          accountant,
+          telecaller,
+          marketing,
+          followup,
+          patient,
+        ]
+    ModuleKey:
+      type: string
+      enum:
+        [
+          dashboard,
+          patients,
+          enquiries,
+          appointments,
+          ipd,
+          laboratory,
+          pharmacy,
+          billing,
+          followups,
+          calls,
+          administration,
+          referrals,
+          portal,
+        ]
+    Me:
+      type: object
+      required: [id, roles, modules]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: [string, "null"] }
+        phone: { type: [string, "null"] }
+        fullName: { type: [string, "null"] }
+        roles: { type: array, items: { $ref: "#/components/schemas/AppRole" } }
+        modules: { type: array, items: { $ref: "#/components/schemas/ModuleKey" } }
+        mustChangePassword: { type: boolean }
+    StaffMember:
+      type: object
+      required: [id, roles]
+      properties:
+        id: { type: string, format: uuid }
+        fullName: { type: [string, "null"] }
+        email: { type: [string, "null"] }
+        roles: { type: array, items: { $ref: "#/components/schemas/AppRole" } }
+    PatientCreate:
+      type: object
+      required: [fullName, phone, gender]
+      properties:
+        fullName: { type: string, minLength: 1, maxLength: 200 }
+        phone: { type: string, pattern: "^[6-9][0-9]{9}$" }
+        altPhone: { type: [string, "null"] }
+        gender: { type: string }
+        age: { type: [integer, "null"], minimum: 0, maximum: 130 }
+        dateOfBirth: { type: [string, "null"], format: date }
+        bloodGroup: { type: [string, "null"] }
+        address: { type: [string, "null"] }
+        city: { type: [string, "null"] }
+        email: { type: [string, "null"], format: email }
+        emergencyContact: { type: [string, "null"] }
+        allergies: { type: [string, "null"] }
+        chronicConditions: { type: [string, "null"] }
+        insuranceProvider: { type: [string, "null"] }
+        insuranceNumber: { type: [string, "null"] }
+        referringDoctor: { type: [string, "null"] }
+        leadSource: { type: [string, "null"] }
+        notes: { type: [string, "null"] }
+        consents:
+          type: array
+          description: DPDP consents captured at registration
+          items: { $ref: "#/components/schemas/ConsentInput" }
+    PatientUpdate:
+      type: object
+      description: Any PatientCreate field except consents
+      properties:
+        fullName: { type: string }
+        phone: { type: string, pattern: "^[6-9][0-9]{9}$" }
+        address: { type: [string, "null"] }
+        city: { type: [string, "null"] }
+        allergies: { type: [string, "null"] }
+        chronicConditions: { type: [string, "null"] }
+        notes: { type: [string, "null"] }
+    Patient:
+      allOf:
+        - { $ref: "#/components/schemas/PatientCreate" }
+        - type: object
+          required: [id, uhid, createdAt]
+          properties:
+            id: { type: string, format: uuid }
+            uhid: { type: string, description: "Assigned by the server" }
+            userId: { type: [string, "null"], format: uuid, description: "Linked portal account" }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+    ConsentInput:
+      type: object
+      required: [purpose, granted]
+      properties:
+        purpose: { type: string, examples: [treatment, sms_reminders, marketing] }
+        granted: { type: boolean }
+        noticeVersion: { type: string }
+    Consent:
+      allOf:
+        - { $ref: "#/components/schemas/ConsentInput" }
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            capturedAt: { type: string, format: date-time }
+            withdrawnAt: { type: [string, "null"], format: date-time }
+    InvoiceStatus:
+      type: string
+      enum: [draft, unpaid, partial, paid, refunded, cancelled]
+    PaymentMode:
+      type: string
+      enum: [cash, upi, card, insurance]
+    InvoiceLine:
+      type: object
+      required: [description, amount]
+      properties:
+        description: { type: string, minLength: 1 }
+        amount: { type: number, exclusiveMinimum: 0 }
+    InvoiceCreate:
+      type: object
+      required: [patientId, items]
+      properties:
+        patientId: { type: string, format: uuid }
+        items: { type: array, minItems: 1, items: { $ref: "#/components/schemas/InvoiceLine" } }
+        discount: { type: number, minimum: 0, default: 0 }
+        paidAmount: { type: number, minimum: 0, default: 0 }
+        paymentMode: { $ref: "#/components/schemas/PaymentMode" }
+    Invoice:
+      type: object
+      required:
+        [id, invoiceNumber, patientId, items, subtotal, discount, tax, total, paidAmount, status]
+      properties:
+        id: { type: string, format: uuid }
+        invoiceNumber: { type: string, examples: [INV-2026-00001] }
+        patientId: { type: string, format: uuid }
+        patient:
+          type: [object, "null"]
+          properties:
+            fullName: { type: string }
+            uhid: { type: string }
+        items: { type: array, items: { $ref: "#/components/schemas/InvoiceLine" } }
+        subtotal: { type: number }
+        discount: { type: number }
+        tax: { type: number }
+        total: { type: number }
+        paidAmount: { type: number }
+        paymentMode: { type: [string, "null"] }
+        status: { $ref: "#/components/schemas/InvoiceStatus" }
+        notes: { type: [string, "null"] }
+        createdBy: { type: [string, "null"], format: uuid }
+        createdAt: { type: string, format: date-time }
+    Payment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        invoiceId: { type: string, format: uuid }
+        amount: { type: number }
+        paymentMode: { $ref: "#/components/schemas/PaymentMode" }
+        balanceAfter: { type: number }
+        notes: { type: [string, "null"] }
+        createdAt: { type: string, format: date-time }
