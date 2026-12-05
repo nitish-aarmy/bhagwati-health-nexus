@@ -1068,6 +1068,20 @@ export type Database = {
       };
       staff_unlink_patient_account: { Args: { p_patient_id: string }; Returns: undefined };
       claim_my_patient_record: { Args: { p_uhid?: string | null }; Returns: string };
+      billing_create_invoice: {
+        Args: {
+          _patient_id: string;
+          _items: Json;
+          _discount?: number;
+          _paid_amount?: number;
+          _payment_mode?: string;
+        };
+        Returns: Json;
+      };
+      billing_settle_invoice: {
+        Args: { _invoice_id: string };
+        Returns: Json;
+      };
       pharmacy_dispense: {
         Args: {
           _patient_id: string;

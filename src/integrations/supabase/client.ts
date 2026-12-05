@@ -15,6 +15,7 @@ import {
   verifyPassword,
 } from "@/lib/local-password";
 import { systemRxTemplateRows } from "@/lib/rx-templates";
+import { canAccess, type AppRole } from "@/lib/roles";
 
 type AnyRecord = Record<string, unknown>;
 
@@ -2344,4 +2345,172 @@ export function resolveLocalDataSubjectRequest(
   });
   saveDb(db);
   return { ok: true, consentsWithdrawn };
+}
+
+// ---------------------------------------------------------------------------
+// BILL-1: offline twins of public.billing_create_invoice() and
+// public.billing_settle_invoice() (migration 20261205100000_atomic_billing.sql).
+// Every row is written to one in-memory copy and persisted with a single
+// saveDb(), so a failure part-way leaves nothing behind.
+// ---------------------------------------------------------------------------
+
+export type LocalBillingResult =
+  { ok: true; invoice: AnyRecord } | { ok: false; error: string; code?: string };
+
+const BILLING_PAYMENT_MODES = new Set(["cash", "upi", "card", "insurance"]);
+
+function localBillingActor(db: LocalDb): LocalUser | null {
+  const actor = getSessionUser(db);
+  if (!actor) return null;
+  const roles = db.tables.user_roles
+    .filter((r) => r["user_id"] === actor.id)
+    .map((r) => String(r["role"]) as AppRole);
+  return canAccess("billing", roles) ? actor : null;
+}
+
+function roundMoney(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+export function createLocalBillingInvoice(input: {
+  patientId: string;
+  items: Array<{ description: string; amount: number }>;
+  discount: number;
+  paidAmount: number;
+  paymentMode: string;
+}): LocalBillingResult {
+  const db = getDb();
+  const actor = localBillingActor(db);
+  if (!actor) return { ok: false, error: "Not allowed to create bills", code: "42501" };
+  if (!input.patientId) return { ok: false, error: "Select a patient", code: "22023" };
+  const discount = Number(input.discount) || 0;
+  const paid = Number(input.paidAmount) || 0;
+  if (discount < 0) {
+    return { ok: false, error: "Discount must be a non-negative number", code: "22023" };
+  }
+  if (paid < 0) {
+    return { ok: false, error: "Received amount must be a non-negative number", code: "22023" };
+  }
+  const mode = (input.paymentMode ?? "").trim().toLowerCase() || "cash";
+  if (!BILLING_PAYMENT_MODES.has(mode)) {
+    return { ok: false, error: `Unsupported payment mode ${input.paymentMode}`, code: "22023" };
+  }
+  if (!db.tables.patients.some((p) => p["id"] === input.patientId)) {
+    return { ok: false, error: "Patient not found", code: "P0002" };
+  }
+  const items = (Array.isArray(input.items) ? input.items : [])
+    .map((i) => ({
+      description: String(i.description ?? "").trim(),
+      amount: Number(i.amount) || 0,
+    }))
+    .filter((i) => i.description.length > 0 && i.amount > 0);
+  if (items.length === 0) {
+    return {
+      ok: false,
+      error: "Add at least one bill item with an amount greater than zero",
+      code: "22023",
+    };
+  }
+  const subtotal = items.reduce((sum, i) => sum + i.amount, 0);
+  const total = Math.max(subtotal - discount, 0);
+  const status = paid >= total ? "paid" : paid > 0 ? "partial" : "unpaid";
+
+  const invoice = tableDefaults(
+    "invoices",
+    {
+      patient_id: input.patientId,
+      items,
+      subtotal,
+      discount,
+      total,
+      paid_amount: paid,
+      payment_mode: mode,
+      status,
+      created_by: actor.id,
+    },
+    db,
+  );
+  db.tables.invoices.push(invoice);
+  if (paid > 0) {
+    db.tables.payment_transactions.push(
+      tableDefaults(
+        "payment_transactions",
+        {
+          patient_id: input.patientId,
+          invoice_id: invoice["id"],
+          transaction_type: "payment",
+          amount: paid,
+          payment_mode: mode,
+          balance_after: roundMoney(Math.max(total - paid, 0)),
+          notes: "Initial payment at Chitra Bill creation",
+          created_by: actor.id,
+        },
+        db,
+      ),
+    );
+  }
+  db.tables.audit_logs.push(
+    tableDefaults(
+      "audit_logs",
+      {
+        actor_id: actor.id,
+        actor_name: actor.email ?? null,
+        action: "invoice.created",
+        entity: "invoices",
+        entity_id: invoice["id"],
+        metadata: { total, paid, itemCount: items.length },
+      },
+      db,
+    ),
+  );
+  saveDb(db);
+  return { ok: true, invoice: clone(invoice) };
+}
+
+export function settleLocalBillingInvoice(invoiceId: string): LocalBillingResult {
+  const db = getDb();
+  const actor = localBillingActor(db);
+  if (!actor) return { ok: false, error: "Not allowed to record payments", code: "42501" };
+  const invoice = db.tables.invoices.find((i) => i["id"] === invoiceId);
+  if (!invoice) return { ok: false, error: "Invoice not found", code: "P0002" };
+  const remaining = roundMoney(
+    Math.max(Number(invoice["total"]) - Number(invoice["paid_amount"]), 0),
+  );
+  invoice["paid_amount"] = invoice["total"];
+  invoice["status"] = "paid";
+  invoice["updated_at"] = nowIso();
+  if (remaining > 0) {
+    db.tables.payment_transactions.push(
+      tableDefaults(
+        "payment_transactions",
+        {
+          patient_id: invoice["patient_id"],
+          invoice_id: invoiceId,
+          transaction_type: "payment",
+          amount: remaining,
+          payment_mode: "cash",
+          balance_after: 0,
+          notes: "Settlement payment",
+          created_by: actor.id,
+        },
+        db,
+      ),
+    );
+  }
+  db.tables.audit_logs.push(
+    tableDefaults(
+      "audit_logs",
+      {
+        actor_id: actor.id,
+        actor_name: actor.email ?? null,
+        action: "invoice.settled",
+        entity: "invoices",
+        entity_id: invoiceId,
+        metadata: {},
+      },
+      db,
+    ),
+  );
+  saveDb(db);
+  return { ok: true, invoice: clone(invoice) };
 }

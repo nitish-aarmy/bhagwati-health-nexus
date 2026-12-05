@@ -25,8 +25,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { supabase } from "@/integrations/supabase/client";
-import { formatCurrency, recordAudit } from "@/lib/audit";
+import { createChitraBill, settleInvoice } from "@/domains/billing/api/invoices";
+import { formatCurrency } from "@/lib/audit";
 import { printChitraInvoiceReceipt, type InvoiceLineItem } from "@/lib/print-documents";
 import { invoicesQuery, patientsQuery } from "@/lib/queries";
 import { guardModuleAccess } from "@/lib/route-guards";
@@ -113,48 +113,17 @@ function BillingPage() {
         throw new Error("Add at least one bill item with an amount greater than zero");
       }
 
-      const subtotal = validItems.reduce((s, i) => s + i.amount, 0);
+      // Totals and status are computed in one transaction by the billing API.
       const discount = Math.max(Number(discountInput) || 0, 0);
       const paid = Math.max(Number(paidInput) || 0, 0);
-      const total = Math.max(subtotal - discount, 0);
-      const status = paid >= total ? "paid" : paid > 0 ? "partial" : "unpaid";
 
-      const { data: inserted, error } = await supabase
-        .from("invoices")
-        .insert({
-          patient_id: patientId,
-          items: validItems,
-          subtotal,
-          discount,
-          total,
-          paid_amount: paid,
-          payment_mode: mode,
-          status,
-        })
-        .select()
-        .single();
-      if (error) throw error;
-
-      if (paid > 0) {
-        const { error: txError } = await supabase.from("payment_transactions").insert({
-          patient_id: patientId,
-          invoice_id: inserted.id,
-          transaction_type: "payment",
-          amount: paid,
-          payment_mode: mode,
-          balance_after: Math.max(total - paid, 0),
-          notes: "Initial payment at Chitra Bill creation",
-        });
-        if (txError) throw txError;
-      }
-
-      await recordAudit({
-        action: "invoice.created",
-        entity: "invoices",
-        entityId: inserted.id,
-        metadata: { total, paid, itemCount: validItems.length },
+      return createChitraBill({
+        patientId,
+        items: validItems,
+        discount,
+        paidAmount: paid,
+        paymentMode: mode,
       });
-      return inserted;
     },
     onSuccess: (invoice) => {
       toast.success(`Chitra Bill ${invoice.invoice_number} generated`);
@@ -170,38 +139,7 @@ function BillingPage() {
 
   const settle = useMutation({
     mutationFn: async (invoice: { id: string; total: number }) => {
-      const { data: currentRows, error: currentError } = await supabase
-        .from("invoices")
-        .select("id, patient_id, paid_amount, total")
-        .eq("id", invoice.id)
-        .limit(1);
-      if (currentError) throw currentError;
-      const current = (currentRows ?? [])[0];
-      if (!current) throw new Error("Invoice not found");
-
-      const alreadyPaid = Number(current.paid_amount);
-      const remaining = Math.max(Number(current.total) - alreadyPaid, 0);
-
-      const { error } = await supabase
-        .from("invoices")
-        .update({ paid_amount: invoice.total, status: "paid" })
-        .eq("id", invoice.id);
-      if (error) throw error;
-
-      if (remaining > 0) {
-        const { error: txError } = await supabase.from("payment_transactions").insert({
-          patient_id: current.patient_id,
-          invoice_id: invoice.id,
-          transaction_type: "payment",
-          amount: remaining,
-          payment_mode: "cash",
-          balance_after: 0,
-          notes: "Settlement payment",
-        });
-        if (txError) throw txError;
-      }
-
-      await recordAudit({ action: "invoice.settled", entity: "invoices", entityId: invoice.id });
+      await settleInvoice(invoice.id);
     },
     onSuccess: () => {
       toast.success("Payment recorded");
